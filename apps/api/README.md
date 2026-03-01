@@ -21,6 +21,7 @@
   - `POST /api/v1/assessments/{id}/answers`
   - `GET /api/v1/baselines/{userId}`
   - `GET /api/v1/baseline-reports/{userId}`
+  - `DELETE /api/v1/baseline-reports/{sessionId}`
   - `GET /api/v1/settings/llm`
   - `GET /api/v1/settings/llm/system?provider=<openai|anthropic>`
   - `PUT /api/v1/settings/llm`
@@ -30,6 +31,7 @@
     - `GET /api/v1/settings/llm/system?provider=openai` 返回服务端 OpenAI 环境预设，供前端显式读取。
     - `PUT /api/v1/settings/llm` 与 `POST /api/v1/settings/llm/test` 在 `apiKey` 为空字符串时会复用已保存密钥。
     - `GET /api/v1/baseline-reports/{userId}` 返回结构化长期基线报告历史列表，按测评会话保留记录，包含 `sessionId`、`domain`、`topics[]`、topic 分数、置信度、证据数、摘要等字段。
+    - `DELETE /api/v1/baseline-reports/{sessionId}` 按单条 `sessionId` 精确删除历史结构化报告，同时清理关联 topic 明细；不影响当前 `baseline` 记录或其他历史会话。
     - `GET /api/v1/assessments/{id}/progress` 与答题提交结果会额外返回 `minQuestionCount`、`confidence`、`canStopEarly`、`groupLoadStates` 等动态测评字段，供前端展示题组缓冲窗口。
 - 数据库：SQLite（自动迁移 `goals` 表）。
 
@@ -65,3 +67,4 @@
 - 2026-03-01：修复题库复用导致的同会话重复出题：批次准备现在会排除当前 session 已出现过的题目，必要时用 LLM 补足唯一题，避免后续分组继续捞回上一组题。
 - 2026-03-01：基线结果等级从粗粒度三级扩展为“新人 / 进阶 / 高级 / 顶尖”四个顶级层级，并细分为 16 档子等级；后端会直接返回如 `新人·一阶`、`顶尖·四阶` 这类细粒度等级结果。
 - 2026-03-01：测评题量改为动态模式：启动时由 LLM 规划建议上限、用户只提供最低题量；达到最低题量后，系统在每个 5 题组边界基于 topic 证据、最近正确率和稳定组状态评估是否提前结束，并以双缓冲方式后台预取下一组。
+- 2026-03-01：新增 `DELETE /api/v1/baseline-reports/{sessionId}`，支持按单条历史评测会话删除结构化报告，并同步清理关联 topic 明细；同时修复 16 档等级到难度带的映射，避免“新人/高级”目标被错误归到 `intermediate`。

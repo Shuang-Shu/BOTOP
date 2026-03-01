@@ -133,3 +133,23 @@ func (h AssessmentHandler) GetBaselineReportsByUserID(w http.ResponseWriter, r *
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
+
+func (h AssessmentHandler) DeleteBaselineReport(w http.ResponseWriter, r *http.Request) {
+	sessionID := r.PathValue("sessionId")
+	if err := h.assessmentService.DeleteBaselineReportBySessionID(r.Context(), sessionID); err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidAssessmentInput):
+			writeJSONError(w, http.StatusBadRequest, "invalid_session_id")
+		case errors.Is(err, service.ErrBaselineReportNotFound):
+			writeJSONError(w, http.StatusNotFound, "baseline_report_not_found")
+		default:
+			writeJSONError(w, http.StatusInternalServerError, "internal_error")
+		}
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"deleted":   true,
+		"sessionId": sessionID,
+	})
+}

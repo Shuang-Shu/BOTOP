@@ -16,21 +16,21 @@ import (
 )
 
 type assessmentSessionModel struct {
-	ID                string `gorm:"primaryKey;size:64"`
-	UserID            string `gorm:"index;size:64;not null"`
-	Domain            string `gorm:"size:128;not null"`
-	TargetLevel       string `gorm:"size:128"`
-	LearningIntent    string `gorm:"type:text"`
-	QuestionCount     int    `gorm:"not null;default:0"`
-	MinQuestionCount  int    `gorm:"not null;default:0"`
-	GeneratedCount    int    `gorm:"not null;default:0"`
-	CurrentIndex      int    `gorm:"not null;default:0"`
-	CorrectCount      int    `gorm:"not null;default:0"`
-	CurrentDifficulty string `gorm:"size:32;default:'intermediate'"`
-	StableGroupCount  int    `gorm:"not null;default:0"`
+	ID                string  `gorm:"primaryKey;size:64"`
+	UserID            string  `gorm:"index;size:64;not null"`
+	Domain            string  `gorm:"size:128;not null"`
+	TargetLevel       string  `gorm:"size:128"`
+	LearningIntent    string  `gorm:"type:text"`
+	QuestionCount     int     `gorm:"not null;default:0"`
+	MinQuestionCount  int     `gorm:"not null;default:0"`
+	GeneratedCount    int     `gorm:"not null;default:0"`
+	CurrentIndex      int     `gorm:"not null;default:0"`
+	CorrectCount      int     `gorm:"not null;default:0"`
+	CurrentDifficulty string  `gorm:"size:32;default:'intermediate'"`
+	StableGroupCount  int     `gorm:"not null;default:0"`
 	Confidence        float64 `gorm:"not null;default:0"`
-	CanStopEarly      bool   `gorm:"not null;default:false"`
-	Completed         bool   `gorm:"not null;default:false"`
+	CanStopEarly      bool    `gorm:"not null;default:false"`
+	Completed         bool    `gorm:"not null;default:false"`
 	CreatedAt         time.Time
 }
 
@@ -199,7 +199,7 @@ func (r *AssessmentSQLiteRepository) GetByID(ctx context.Context, id string) (do
 	var row assessmentSessionModel
 	if err := r.db.WithContext(ctx).First(&row, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return domain.AssessmentSession{}, ErrNotFound
+			return domain.AssessmentSession{}, repoif.ErrNotFound
 		}
 		return domain.AssessmentSession{}, err
 	}
@@ -262,7 +262,7 @@ func (r *AssessmentSQLiteRepository) GetByIndex(ctx context.Context, sessionID s
 	var row assessmentQuestionModel
 	if err := r.db.WithContext(ctx).Where("session_id = ? AND question_index = ?", sessionID, index).First(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return domain.AssessmentQuestion{}, ErrNotFound
+			return domain.AssessmentQuestion{}, repoif.ErrNotFound
 		}
 		return domain.AssessmentQuestion{}, err
 	}
@@ -452,7 +452,7 @@ func (r *AssessmentSQLiteRepository) GetReportByUserIDAndDomain(ctx context.Cont
 	var row baselineReportModel
 	if err := r.db.WithContext(ctx).Where("user_id = ? AND domain = ?", userID, domainName).Order("generated_at DESC, id DESC").First(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return domain.BaselineReport{}, ErrNotFound
+			return domain.BaselineReport{}, repoif.ErrNotFound
 		}
 		return domain.BaselineReport{}, err
 	}
@@ -462,9 +462,27 @@ func (r *AssessmentSQLiteRepository) GetReportByUserIDAndDomain(ctx context.Cont
 		return domain.BaselineReport{}, err
 	}
 	if len(items) == 0 {
-		return domain.BaselineReport{}, ErrNotFound
+		return domain.BaselineReport{}, repoif.ErrNotFound
 	}
 	return items[0], nil
+}
+
+func (r *AssessmentSQLiteRepository) DeleteReportBySessionID(ctx context.Context, sessionID string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var report baselineReportModel
+		if err := tx.Where("session_id = ?", sessionID).First(&report).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return repoif.ErrNotFound
+			}
+			return err
+		}
+
+		if err := tx.Where("report_id = ?", report.ID).Delete(&baselineTopicScoreModel{}).Error; err != nil {
+			return err
+		}
+
+		return tx.Delete(&baselineReportModel{}, "id = ?", report.ID).Error
+	})
 }
 
 func (r *AssessmentSQLiteRepository) Init(ctx context.Context, progress domain.AssessmentGenerationProgress) error {
@@ -495,7 +513,7 @@ func (r *AssessmentSQLiteRepository) GetBySessionID(ctx context.Context, session
 	var row assessmentGenerationModel
 	if err := r.db.WithContext(ctx).First(&row, "session_id = ?", sessionID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return domain.AssessmentGenerationProgress{}, ErrNotFound
+			return domain.AssessmentGenerationProgress{}, repoif.ErrNotFound
 		}
 		return domain.AssessmentGenerationProgress{}, err
 	}

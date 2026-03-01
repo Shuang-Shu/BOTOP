@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { getBaselineReportsByUser, getBaselinesByUser, startAssessment, submitAssessmentAnswer } from "@/features/goals/api/assessmentApi";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { deleteBaselineReport, getBaselineReportsByUser, getBaselinesByUser, startAssessment, submitAssessmentAnswer } from "@/features/goals/api/assessmentApi";
 import type { StartAssessmentPayload, SubmitAnswerPayload } from "@/features/goals/types/assessment";
 
 export function useStartAssessment() {
@@ -27,5 +27,16 @@ export function useBaselineReports(userID: string) {
     queryKey: ["baseline-reports", userID],
     queryFn: () => getBaselineReportsByUser(userID),
     enabled: Boolean(userID)
+  });
+}
+
+export function useDeleteBaselineReport(userID: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (sessionID: string) => deleteBaselineReport(sessionID),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["baseline-reports", userID] });
+    }
   });
 }
