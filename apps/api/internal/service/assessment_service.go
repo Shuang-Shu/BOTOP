@@ -22,6 +22,7 @@ var (
 	ErrLLMNotConfigured       = errors.New("llm not configured")
 	ErrAssessmentGenerating   = errors.New("assessment generating")
 	ErrAssessmentGenFailed    = errors.New("assessment generation failed")
+	ErrBaselineReportNotFound = errors.New("baseline report not found")
 )
 
 type AssessmentService struct {
@@ -366,6 +367,22 @@ func (s AssessmentService) GetBaselineReportsByUserID(ctx context.Context, userI
 		return nil, errors.New("baseline report repo not configured")
 	}
 	return s.reportRepo.GetReportsByUserID(ctx, strings.TrimSpace(userID))
+}
+
+func (s AssessmentService) DeleteBaselineReportBySessionID(ctx context.Context, sessionID string) error {
+	if strings.TrimSpace(sessionID) == "" {
+		return ErrInvalidAssessmentInput
+	}
+	if s.reportRepo == nil {
+		return errors.New("baseline report repo not configured")
+	}
+	if err := s.reportRepo.DeleteReportBySessionID(ctx, strings.TrimSpace(sessionID)); err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return ErrBaselineReportNotFound
+		}
+		return err
+	}
+	return nil
 }
 
 func (s AssessmentService) buildBaselineReport(ctx context.Context, session domain.AssessmentSession, baseline domain.Baseline) (domain.BaselineReport, error) {
@@ -1387,11 +1404,9 @@ func initialDifficulty(targetLevel string) string {
 }
 
 func normalizeDifficulty(value string) string {
-	switch strings.TrimSpace(strings.ToLower(value)) {
-	case "foundation", "advanced":
-		return strings.TrimSpace(strings.ToLower(value))
-	case "intermediate":
-		return "intermediate"
+	switch domain.AssessmentDifficultyBand(value) {
+	case "foundation", "intermediate", "advanced":
+		return domain.AssessmentDifficultyBand(value)
 	default:
 		return defaultAssessmentDifficulty
 	}

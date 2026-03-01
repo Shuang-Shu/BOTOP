@@ -498,6 +498,12 @@ textarea {
   gap: 12px;
 }
 
+.report-card-tools {
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+}
+
 .report-chip-stack {
   display: flex;
   gap: 8px;
@@ -537,6 +543,34 @@ textarea {
 .report-timestamp strong {
   font-size: 13px;
   color: var(--text-1);
+}
+
+.report-delete-btn {
+  border: 1px solid rgba(180, 35, 24, 0.16);
+  border-radius: 999px;
+  padding: 8px 12px;
+  background: rgba(180, 35, 24, 0.06);
+  color: #9f1239;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.report-delete-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(180, 35, 24, 0.1);
+  border-color: rgba(180, 35, 24, 0.24);
+}
+
+.report-delete-btn:disabled {
+  cursor: not-allowed;
+  transform: none;
+  color: #94a3b8;
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.22);
 }
 
 .report-scoreboard {
@@ -720,6 +754,10 @@ textarea {
   font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.report-inline-error {
+  margin: 0 0 8px;
 }
 
 .deerflow-signature {
@@ -969,6 +1007,10 @@ textarea {
   .report-scoreboard {
     display: grid;
     grid-template-columns: 1fr;
+  }
+
+  .report-card-tools {
+    justify-items: start;
   }
 
   .report-timestamp {

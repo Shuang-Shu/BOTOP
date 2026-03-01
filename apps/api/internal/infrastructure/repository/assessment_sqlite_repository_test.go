@@ -167,3 +167,94 @@ func TestAssessmentSQLiteRepositoryKeepsHistoricalReportsBySession(t *testing.T)
 		t.Fatalf("expected latest report by domain, got %+v", current)
 	}
 }
+
+func TestAssessmentSQLiteRepositoryDeleteReportBySessionID(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite failed: %v", err)
+	}
+
+	repo := NewAssessmentSQLiteRepository(db)
+	if err := repo.AutoMigrate(); err != nil {
+		t.Fatalf("migrate failed: %v", err)
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+	first := domain.BaselineReport{
+		SessionID:    "s1",
+		UserID:       "u1",
+		Domain:       "golang",
+		Version:      domain.BaselineReportVersionV1,
+		GeneratedAt:  now,
+		UpdatedAt:    now,
+		OverallScore: 0.42,
+		OverallLevel: "foundation",
+		TopicCount:   1,
+		Coverage:     0.4,
+		Confidence:   0.5,
+		Topics: []domain.BaselineTopicScore{{
+			TopicID:       "syntax",
+			TopicName:     "Syntax",
+			Score:         0.42,
+			Confidence:    0.5,
+			EvidenceCount: 5,
+			UpdatedAt:     now,
+		}},
+	}
+	second := domain.BaselineReport{
+		SessionID:    "s2",
+		UserID:       "u1",
+		Domain:       "golang",
+		Version:      domain.BaselineReportVersionV1,
+		GeneratedAt:  now.Add(1 * time.Hour),
+		UpdatedAt:    now.Add(1 * time.Hour),
+		OverallScore: 0.76,
+		OverallLevel: "advanced",
+		TopicCount:   1,
+		Coverage:     0.8,
+		Confidence:   0.88,
+		Topics: []domain.BaselineTopicScore{{
+			TopicID:       "concurrency",
+			TopicName:     "Concurrency",
+			Score:         0.76,
+			Confidence:    0.88,
+			EvidenceCount: 11,
+			UpdatedAt:     now.Add(1 * time.Hour),
+		}},
+	}
+
+	if err := repo.UpsertReport(context.Background(), first); err != nil {
+		t.Fatalf("save first report failed: %v", err)
+	}
+	if err := repo.UpsertReport(context.Background(), second); err != nil {
+		t.Fatalf("save second report failed: %v", err)
+	}
+
+	if err := repo.DeleteReportBySessionID(context.Background(), "s1"); err != nil {
+		t.Fatalf("delete report failed: %v", err)
+	}
+
+	items, err := repo.GetReportsByUserID(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("get reports failed: %v", err)
+	}
+	if len(items) != 1 || items[0].SessionID != "s2" {
+		t.Fatalf("expected only s2 to remain, got %+v", items)
+	}
+
+	var reportCount int64
+	if err := db.Model(&baselineReportModel{}).Where("session_id = ?", "s1").Count(&reportCount).Error; err != nil {
+		t.Fatalf("count reports failed: %v", err)
+	}
+	if reportCount != 0 {
+		t.Fatalf("expected deleted report row removed, got %d", reportCount)
+	}
+
+	var topicCount int64
+	if err := db.Model(&baselineTopicScoreModel{}).Where("topic_id = ?", "syntax").Count(&topicCount).Error; err != nil {
+		t.Fatalf("count topics failed: %v", err)
+	}
+	if topicCount != 0 {
+		t.Fatalf("expected deleted report topics removed, got %d", topicCount)
+	}
+}

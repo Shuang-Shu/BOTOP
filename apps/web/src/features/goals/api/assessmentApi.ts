@@ -3,6 +3,7 @@ import type {
   AssessmentProgressResponse,
   BaselineListResponse,
   BaselineReportListResponse,
+  DeleteBaselineReportResponse,
   StartAssessmentPayload,
   StartAssessmentResponse,
   SubmitAnswerPayload,
@@ -33,4 +34,10 @@ export function getBaselinesByUser(userID: string) {
 
 export function getBaselineReportsByUser(userID: string) {
   return request<BaselineReportListResponse>(`/api/v1/baseline-reports/${encodeURIComponent(userID)}`);
+}
+
+export function deleteBaselineReport(sessionID: string) {
+  return request<DeleteBaselineReportResponse>(`/api/v1/baseline-reports/${encodeURIComponent(sessionID)}`, {
+    method: "DELETE"
+  });
 }

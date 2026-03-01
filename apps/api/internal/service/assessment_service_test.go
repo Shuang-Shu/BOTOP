@@ -2,12 +2,15 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"botop/apps/api/internal/domain"
 	"botop/apps/api/internal/infrastructure/llm"
+	repoif "botop/apps/api/internal/repository"
 )
 
 type fakeSessionRepo struct {
@@ -82,14 +85,14 @@ func (r *fakeQuestionRepo) SaveToBank(_ context.Context, domainName string, targ
 	return nil
 }
 
-func (r *fakeQuestionRepo) ListByDomainAndTarget(_ context.Context, domainName string, targetLevel string, limit int) ([]domain.AssessmentQuestion, error) {
+func (r *fakeQuestionRepo) ListByDomainAndDifficultyForUser(_ context.Context, _ string, domainName string, difficulty string, limit int) ([]domain.AssessmentQuestion, error) {
 	if r.bankItems == nil {
 		return []domain.AssessmentQuestion{}, nil
 	}
 
 	out := make([]domain.AssessmentQuestion, 0, limit)
-	if targetLevel != "" {
-		key := domainName + "|" + targetLevel
+	if difficulty != "" {
+		key := domainName + "|" + difficulty
 		out = append(out, r.bankItems[key]...)
 	} else {
 		prefix := domainName + "|"
@@ -106,8 +109,10 @@ func (r *fakeQuestionRepo) ListByDomainAndTarget(_ context.Context, domainName s
 }
 
 type fakeBaselineRepo struct {
-	items   []domain.Baseline
-	reports []domain.BaselineReport
+	items             []domain.Baseline
+	reports           []domain.BaselineReport
+	deleteErr         error
+	deletedSessionIDs []string
 }
 
 func (r *fakeBaselineRepo) Upsert(_ context.Context, baseline domain.Baseline) error {
@@ -147,6 +152,25 @@ func (r *fakeBaselineRepo) GetReportByUserIDAndDomain(_ context.Context, userID 
 		}
 	}
 	return domain.BaselineReport{}, fmt.Errorf("not found")
+}
+
+func (r *fakeBaselineRepo) DeleteReportBySessionID(_ context.Context, sessionID string) error {
+	if r.deleteErr != nil {
+		return r.deleteErr
+	}
+	index := -1
+	for i, item := range r.reports {
+		if item.SessionID == sessionID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return repoif.ErrNotFound
+	}
+	r.deletedSessionIDs = append(r.deletedSessionIDs, sessionID)
+	r.reports = append(r.reports[:index], r.reports[index+1:]...)
+	return nil
 }
 
 type fakeSettingsRepo struct{}
@@ -198,7 +222,7 @@ type fakeGenerator struct {
 func (f *fakeGenerator) Generate(_ context.Context, in llm.AssessmentGenerationInput) ([]domain.AssessmentQuestion, error) {
 	f.calls++
 	items := make([]domain.AssessmentQuestion, 0, in.QuestionCount)
-	difficulty := normalizeDifficulty(in.TargetLevel)
+	difficulty := resolveTestDifficulty(in)
 	for i := 0; i < in.QuestionCount; i++ {
 		id := fmt.Sprintf("q-%d", i+1)
 		items = append(items, domain.AssessmentQuestion{
@@ -229,7 +253,7 @@ type fakeBatchGenerator struct {
 func (f *fakeBatchGenerator) Generate(_ context.Context, in llm.AssessmentGenerationInput) ([]domain.AssessmentQuestion, error) {
 	f.calls = append(f.calls, in.QuestionCount)
 	items := make([]domain.AssessmentQuestion, 0, in.QuestionCount)
-	difficulty := normalizeDifficulty(in.TargetLevel)
+	difficulty := resolveTestDifficulty(in)
 	for i := 0; i < in.QuestionCount; i++ {
 		items = append(items, domain.AssessmentQuestion{
 			ID:         "dup-id",
@@ -259,7 +283,7 @@ type fakeCountingGenerator struct {
 func (f *fakeCountingGenerator) Generate(_ context.Context, in llm.AssessmentGenerationInput) ([]domain.AssessmentQuestion, error) {
 	f.calls++
 	items := make([]domain.AssessmentQuestion, 0, in.QuestionCount)
-	difficulty := normalizeDifficulty(in.TargetLevel)
+	difficulty := resolveTestDifficulty(in)
 	for i := 0; i < in.QuestionCount; i++ {
 		items = append(items, domain.AssessmentQuestion{
 			ID:         fmt.Sprintf("g-%d", i+1),
@@ -323,7 +347,7 @@ func (f *fakeBlockingGenerator) Generate(_ context.Context, in llm.AssessmentGen
 		<-f.releasePrefetch
 	}
 	items := make([]domain.AssessmentQuestion, 0, in.QuestionCount)
-	difficulty := normalizeDifficulty(in.TargetLevel)
+	difficulty := resolveTestDifficulty(in)
 	for i := 0; i < in.QuestionCount; i++ {
 		items = append(items, domain.AssessmentQuestion{
 			ID:         fmt.Sprintf("%s-block-%d-%d", difficulty, f.calls, i+1),
@@ -356,7 +380,12 @@ func TestAssessmentFlow(t *testing.T) {
 
 	svc := NewAssessmentService(sessionRepo, questionRepo, baselineRepo, fakeSettingsRepo{}, &fakeGenerator{})
 
-	session, q, total, err := svc.Start(context.Background(), StartAssessmentInput{UserID: "u1", Domain: "programming", QuestionCount: 30})
+	session, q, total, err := svc.Start(context.Background(), StartAssessmentInput{
+		UserID:        "u1",
+		Domain:        "programming",
+		TargetLevel:   "intermediate",
+		QuestionCount: 30,
+	})
 	if err != nil {
 		t.Fatalf("start failed: %v", err)
 	}
@@ -426,6 +455,34 @@ func TestAssessmentServiceGetBaselineReportsByUserID(t *testing.T) {
 	}
 	if items[0].Domain != "golang" || len(items[0].Topics) != 1 {
 		t.Fatalf("unexpected report payload: %+v", items[0])
+	}
+}
+
+func TestAssessmentServiceDeleteBaselineReportBySessionID(t *testing.T) {
+	baselineRepo := &fakeBaselineRepo{
+		reports: []domain.BaselineReport{
+			{SessionID: "s1", UserID: "u1", Domain: "golang"},
+			{SessionID: "s2", UserID: "u1", Domain: "rust"},
+		},
+	}
+
+	svc := NewAssessmentService(&fakeSessionRepo{}, &fakeQuestionRepo{}, baselineRepo, fakeSettingsRepo{}, &fakeGenerator{})
+	if err := svc.DeleteBaselineReportBySessionID(context.Background(), "s1"); err != nil {
+		t.Fatalf("DeleteBaselineReportBySessionID failed: %v", err)
+	}
+	if len(baselineRepo.deletedSessionIDs) != 1 || baselineRepo.deletedSessionIDs[0] != "s1" {
+		t.Fatalf("expected delete call for s1, got %+v", baselineRepo.deletedSessionIDs)
+	}
+	if len(baselineRepo.reports) != 1 || baselineRepo.reports[0].SessionID != "s2" {
+		t.Fatalf("unexpected remaining reports: %+v", baselineRepo.reports)
+	}
+}
+
+func TestAssessmentServiceDeleteBaselineReportBySessionIDReturnsNotFound(t *testing.T) {
+	svc := NewAssessmentService(&fakeSessionRepo{}, &fakeQuestionRepo{}, &fakeBaselineRepo{}, fakeSettingsRepo{}, &fakeGenerator{})
+	err := svc.DeleteBaselineReportBySessionID(context.Background(), "missing")
+	if !errors.Is(err, ErrBaselineReportNotFound) {
+		t.Fatalf("expected ErrBaselineReportNotFound, got %v", err)
 	}
 }
 
@@ -519,7 +576,7 @@ type fakeAdaptiveGenerator struct {
 
 func (f *fakeAdaptiveGenerator) Generate(_ context.Context, in llm.AssessmentGenerationInput) ([]domain.AssessmentQuestion, error) {
 	f.calls++
-	difficulty := normalizeDifficulty(in.TargetLevel)
+	difficulty := resolveTestDifficulty(in)
 	f.difficulties = append(f.difficulties, difficulty)
 	items := make([]domain.AssessmentQuestion, 0, in.QuestionCount)
 	for i := 0; i < in.QuestionCount; i++ {
@@ -542,6 +599,13 @@ func (f *fakeAdaptiveGenerator) Generate(_ context.Context, in llm.AssessmentGen
 
 func (f *fakeAdaptiveGenerator) TestConnection(_ context.Context, _ domain.LLMSettings) error {
 	return nil
+}
+
+func resolveTestDifficulty(in llm.AssessmentGenerationInput) string {
+	if strings.TrimSpace(in.DifficultyBand) != "" {
+		return normalizeDifficulty(in.DifficultyBand)
+	}
+	return normalizeDifficulty(in.TargetLevel)
 }
 
 func TestAssessmentAdaptiveFlowRaisesDifficultyAfterStrongGroup(t *testing.T) {

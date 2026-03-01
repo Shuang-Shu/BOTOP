@@ -18,6 +18,7 @@ import (
 type AssessmentGenerationInput struct {
 	Domain         string
 	TargetLevel    string
+	DifficultyBand string
 	LearningIntent string
 	QuestionCount  int
 	Settings       domain.LLMSettings
@@ -445,7 +446,11 @@ func (g *Generator) generateAnthropic(ctx context.Context, in AssessmentGenerati
 }
 
 func buildPrompt(in AssessmentGenerationInput) string {
-	return fmt.Sprintf("你将生成结构化测评题数据。学习领域：\"%s\"，目标等级：\"%s\"，学习意图：\"%s\"。请一次生成 %d 道题，并且只输出 JSON，不要 markdown 或解释文本。JSON 必须符合如下结构：{\"schemaVersion\":\"assessment.v1\",\"questions\":[{\"id\":\"q1\",\"prompt\":\"题干\",\"difficulty\":\"foundation|intermediate|advanced\",\"skillTag\":\"具体知识点\",\"options\":[{\"id\":\"a\",\"text\":\"选项A\"},{\"id\":\"b\",\"text\":\"选项B\"},{\"id\":\"c\",\"text\":\"选项C\"},{\"id\":\"d\",\"text\":\"选项D\"}],\"correctOptionId\":\"a\"}]}。约束：1) 每题必须 4 个选项且仅 1 个正确答案；2) 题目难度由浅到深分布；3) skillTag 需可用于后续知识点统计；4) 四个选项都必须紧扣题干与主题，错误项也要具备迷惑性，不能出现明显离题、空泛或敷衍表述；5) 四个选项的信息密度、句式完整度和长度必须接近，禁止把正确答案写成明显最长、最完整、最严密的一项；6) 不要使用“以上都对/以上都错”等取巧选项。", in.Domain, in.TargetLevel, in.LearningIntent, in.QuestionCount)
+	difficultyInstruction := ""
+	if strings.TrimSpace(in.DifficultyBand) != "" {
+		difficultyInstruction = fmt.Sprintf("本批题目应主要落在 \"%s\" 难度带。", in.DifficultyBand)
+	}
+	return fmt.Sprintf("你将生成结构化测评题数据。学习领域：\"%s\"，目标等级：\"%s\"，学习意图：\"%s\"。%s请一次生成 %d 道题，并且只输出 JSON，不要 markdown 或解释文本。JSON 必须符合如下结构：{\"schemaVersion\":\"assessment.v1\",\"questions\":[{\"id\":\"q1\",\"prompt\":\"题干\",\"difficulty\":\"foundation|intermediate|advanced\",\"skillTag\":\"具体知识点\",\"options\":[{\"id\":\"a\",\"text\":\"选项A\"},{\"id\":\"b\",\"text\":\"选项B\"},{\"id\":\"c\",\"text\":\"选项C\"},{\"id\":\"d\",\"text\":\"选项D\"}],\"correctOptionId\":\"a\"}]}。约束：1) 每题必须 4 个选项且仅 1 个正确答案；2) 题目难度由浅到深分布；3) skillTag 需可用于后续知识点统计；4) 四个选项都必须紧扣题干与主题，错误项也要具备迷惑性，不能出现明显离题、空泛或敷衍表述；5) 四个选项的信息密度、句式完整度和长度必须接近，禁止把正确答案写成明显最长、最完整、最严密的一项；6) 不要使用“以上都对/以上都错”等取巧选项。", in.Domain, in.TargetLevel, in.LearningIntent, difficultyInstruction, in.QuestionCount)
 }
 
 func budgetPlannerSystemPrompt() string {

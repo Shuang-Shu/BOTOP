@@ -1,8 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer } from "recharts";
 import { useParams, useSearchParams } from "react-router-dom";
-import { useBaselineReports, useBaselines } from "@/features/goals/hooks/useAssessment";
+import { useBaselineReports, useBaselines, useDeleteBaselineReport } from "@/features/goals/hooks/useAssessment";
 import { useGoals } from "@/features/goals/hooks/useGoals";
+import { HTTPError } from "@/shared/api/httpClient";
 import { formatAssessmentLevel } from "@/features/goals/utils/level";
 
 export function GoalReportPage() {
@@ -14,6 +15,8 @@ export function GoalReportPage() {
   const goalsQuery = useGoals(userId);
   const baselinesQuery = useBaselines(userId);
   const reportsQuery = useBaselineReports(userId);
+  const deleteReportMutation = useDeleteBaselineReport(userId);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const goal = useMemo(() => {
     const id = Number(goalId);
@@ -31,6 +34,21 @@ export function GoalReportPage() {
   }, [goal, reportsQuery.data?.items]);
 
   const focusClass = (target: string) => (section === target ? "insight-card is-focused" : "insight-card");
+
+  const handleDeleteReport = async (sessionId: string, domain: string, generatedAt: string) => {
+    const confirmed = window.confirm(`确认删除 ${domain} 在 ${formatDateTime(generatedAt)} 生成的历史报告？该操作不可恢复。`);
+    if (!confirmed) {
+      return;
+    }
+
+    setDeleteError(null);
+
+    try {
+      await deleteReportMutation.mutateAsync(sessionId);
+    } catch (error) {
+      setDeleteError(resolveDeleteReportError(error));
+    }
+  };
 
   if (!userId) {
     return (
@@ -115,6 +133,7 @@ export function GoalReportPage() {
             <h2>历史评测报告</h2>
             <p>同一领域下的多次测评报告会按时间保留，支持观察长期变化。</p>
           </div>
+          {deleteError && <p className="error-text report-inline-error">{deleteError}</p>}
           {reportsQuery.isLoading && <p className="muted">加载中...</p>}
           {reportsQuery.isError && <p className="error-text">历史评测报告加载失败。</p>}
           {reports.length === 0 && !reportsQuery.isLoading && <p className="muted">该领域还没有历史评测报告。</p>}
@@ -123,6 +142,8 @@ export function GoalReportPage() {
               const overallScore = Math.round(report.overallScore * 100);
               const confidence = Math.round(report.confidence * 100);
               const coverage = Math.round(report.coverage * 100);
+              const deleting = deleteReportMutation.isPending && deleteReportMutation.variables === report.sessionId;
+              const canDelete = Boolean(report.sessionId);
               return (
                 <article className="report-card" key={report.sessionId || `${report.domain}-${report.generatedAt}`} style={{ animationDelay: `${index * 70}ms` }}>
                   <div className="report-card-head">
@@ -130,9 +151,20 @@ export function GoalReportPage() {
                       <span className="report-chip">{report.domain}</span>
                       <span className="report-chip report-chip-soft">{formatAssessmentLevel(report.overallLevel)}</span>
                     </div>
-                    <div className="report-timestamp">
-                      <span>报告时间</span>
-                      <strong>{formatDateTime(report.generatedAt)}</strong>
+                    <div className="report-card-tools">
+                      <div className="report-timestamp">
+                        <span>报告时间</span>
+                        <strong>{formatDateTime(report.generatedAt)}</strong>
+                      </div>
+                      <button
+                        className="report-delete-btn"
+                        disabled={!canDelete || deleteReportMutation.isPending}
+                        onClick={() => handleDeleteReport(report.sessionId, report.domain, report.generatedAt)}
+                        title={canDelete ? "删除这条历史报告" : "旧历史记录缺少 sessionId，暂不支持删除"}
+                        type="button"
+                      >
+                        {deleting ? "删除中..." : canDelete ? "删除报告" : "暂不可删"}
+                      </button>
                     </div>
                   </div>
 
@@ -182,7 +214,7 @@ export function GoalReportPage() {
                   </div>
 
                   <div className="report-card-foot">
-                    <span>Session · {report.sessionId || "legacy"}</span>
+                    <span>{report.sessionId ? `Session · ${report.sessionId}` : "Legacy Record · 缺少 Session ID，暂不支持删除"}</span>
                     <a href="https://deerflow.tech" target="_blank" rel="noreferrer" className="deerflow-signature">
                       Created By Deerflow
                     </a>
@@ -230,4 +262,14 @@ function formatDateTime(value: string) {
     return value;
   }
   return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+function resolveDeleteReportError(error: unknown) {
+  if (error instanceof HTTPError && error.code === "baseline_report_not_found") {
+    return "这条历史报告已经不存在，列表已尝试刷新，请确认当前页面状态。";
+  }
+  if (error instanceof Error && error.message) {
+    return `删除失败：${error.message}`;
+  }
+  return "删除失败，请稍后重试。";
 }
