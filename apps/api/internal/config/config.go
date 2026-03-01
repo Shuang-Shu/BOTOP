@@ -6,8 +6,9 @@ import (
 )
 
 type Config struct {
-	Addr   string
-	DBPath string
+	Addr     string
+	DBPath   string
+	LogLevel string
 }
 
 func Load() Config {
@@ -21,9 +22,15 @@ func Load() Config {
 		dbPath = defaultSQLitePath()
 	}
 
+	logLevel := os.Getenv("LOG_LEVEL")
+	if logLevel == "" {
+		logLevel = "info"
+	}
+
 	return Config{
-		Addr:   addr,
-		DBPath: dbPath,
+		Addr:     addr,
+		DBPath:   dbPath,
+		LogLevel: logLevel,
 	}
 }
 

@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"botop/apps/api/internal/service"
@@ -19,6 +20,7 @@ func NewAssessmentHandler(assessmentService service.AssessmentService) Assessmen
 func (h AssessmentHandler) Start(w http.ResponseWriter, r *http.Request) {
 	var req service.StartAssessmentInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		slog.Error("failed to decode assessment start request", slog.String("error", err.Error()))
 		writeJSONError(w, http.StatusBadRequest, "invalid_json")
 		return
 	}
@@ -26,17 +28,21 @@ func (h AssessmentHandler) Start(w http.ResponseWriter, r *http.Request) {
 	result, err := h.assessmentService.StartAsync(r.Context(), req)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidAssessmentInput) {
+			slog.Warn("invalid assessment input", slog.String("user_id", req.UserID), slog.String("domain", req.Domain))
 			writeJSONError(w, http.StatusBadRequest, "invalid_assessment_input")
 			return
 		}
 		if errors.Is(err, service.ErrLLMNotConfigured) {
+			slog.Warn("llm not configured", slog.String("user_id", req.UserID))
 			writeJSONError(w, http.StatusBadRequest, "llm_not_configured")
 			return
 		}
+		slog.Error("failed to start assessment", slog.String("error", err.Error()), slog.String("user_id", req.UserID))
 		writeJSONError(w, http.StatusInternalServerError, "internal_error")
 		return
 	}
 
+	slog.Info("assessment started", slog.String("session_id", result.SessionID), slog.String("user_id", req.UserID))
 	writeJSON(w, http.StatusAccepted, result)
 }
 
@@ -46,10 +52,13 @@ func (h AssessmentHandler) GetProgress(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInvalidAssessmentInput):
+			slog.Warn("invalid session id for progress", slog.String("session_id", sessionID))
 			writeJSONError(w, http.StatusBadRequest, "invalid_assessment_input")
 		case errors.Is(err, service.ErrAssessmentNotFound):
+			slog.Warn("assessment not found", slog.String("session_id", sessionID))
 			writeJSONError(w, http.StatusNotFound, "assessment_not_found")
 		default:
+			slog.Error("failed to get assessment progress", slog.String("error", err.Error()), slog.String("session_id", sessionID))
 			writeJSONError(w, http.StatusInternalServerError, "internal_error")
 		}
 		return
@@ -79,6 +88,7 @@ func (h AssessmentHandler) SubmitAnswer(w http.ResponseWriter, r *http.Request) 
 	sessionID := r.PathValue("id")
 	var req service.SubmitAnswerInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		slog.Error("failed to decode submit answer request", slog.String("error", err.Error()), slog.String("session_id", sessionID))
 		writeJSONError(w, http.StatusBadRequest, "invalid_json")
 		return
 	}
@@ -88,21 +98,28 @@ func (h AssessmentHandler) SubmitAnswer(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInvalidAssessmentInput):
+			slog.Warn("invalid answer input", slog.String("session_id", sessionID))
 			writeJSONError(w, http.StatusBadRequest, "invalid_answer_input")
 		case errors.Is(err, service.ErrAssessmentGenerating):
+			slog.Warn("assessment still generating", slog.String("session_id", sessionID))
 			writeJSONError(w, http.StatusConflict, "assessment_generating")
 		case errors.Is(err, service.ErrAssessmentGenFailed):
+			slog.Error("assessment generation failed", slog.String("session_id", sessionID))
 			writeJSONError(w, http.StatusConflict, "assessment_generation_failed")
 		case errors.Is(err, service.ErrAssessmentNotFound):
+			slog.Warn("assessment not found for submit", slog.String("session_id", sessionID))
 			writeJSONError(w, http.StatusNotFound, "assessment_not_found")
 		case errors.Is(err, service.ErrAssessmentCompleted):
+			slog.Warn("assessment already completed", slog.String("session_id", sessionID))
 			writeJSONError(w, http.StatusConflict, "assessment_completed")
 		default:
+			slog.Error("failed to submit answer", slog.String("error", err.Error()), slog.String("session_id", sessionID))
 			writeJSONError(w, http.StatusInternalServerError, "internal_error")
 		}
 		return
 	}
 
+	slog.Info("answer submitted", slog.String("session_id", sessionID), slog.Int("question_index", req.QuestionIndex), slog.Bool("completed", result.Completed))
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -111,9 +128,11 @@ func (h AssessmentHandler) GetBaselinesByUserID(w http.ResponseWriter, r *http.R
 	items, err := h.assessmentService.GetBaselinesByUserID(r.Context(), userID)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidAssessmentInput) {
+			slog.Warn("invalid user id for baselines", slog.String("user_id", userID))
 			writeJSONError(w, http.StatusBadRequest, "invalid_user_id")
 			return
 		}
+		slog.Error("failed to get baselines", slog.String("error", err.Error()), slog.String("user_id", userID))
 		writeJSONError(w, http.StatusInternalServerError, "internal_error")
 		return
 	}
@@ -125,9 +144,11 @@ func (h AssessmentHandler) GetBaselineReportsByUserID(w http.ResponseWriter, r *
 	items, err := h.assessmentService.GetBaselineReportsByUserID(r.Context(), userID)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidAssessmentInput) {
+			slog.Warn("invalid user id for baseline reports", slog.String("user_id", userID))
 			writeJSONError(w, http.StatusBadRequest, "invalid_user_id")
 			return
 		}
+		slog.Error("failed to get baseline reports", slog.String("error", err.Error()), slog.String("user_id", userID))
 		writeJSONError(w, http.StatusInternalServerError, "internal_error")
 		return
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"math/rand"
 	"sort"
 	"strings"
@@ -292,15 +293,14 @@ func (s AssessmentService) StartAsync(ctx context.Context, in StartAssessmentInp
 
 	go s.generateAssessmentQuestions(context.Background(), created, strings.TrimSpace(in.TargetLevel), strings.TrimSpace(in.LearningIntent), settings)
 
-	log.Printf(
-		"[assessment] start async accepted session=%s user=%s domain=%s target_level=%s total=%d current_difficulty=%s elapsed_ms=%d",
-		created.ID,
-		created.UserID,
-		created.Domain,
-		created.TargetLevel,
-		created.QuestionCount,
-		created.CurrentDifficulty,
-		time.Since(startedAt).Milliseconds(),
+	slog.Info("assessment start async accepted",
+		slog.String("session_id", created.ID),
+		slog.String("user_id", created.UserID),
+		slog.String("domain", created.Domain),
+		slog.String("target_level", created.TargetLevel),
+		slog.Int("total", created.QuestionCount),
+		slog.String("current_difficulty", created.CurrentDifficulty),
+		slog.Int64("elapsed_ms", time.Since(startedAt).Milliseconds()),
 	)
 
 	return StartAssessmentResult{

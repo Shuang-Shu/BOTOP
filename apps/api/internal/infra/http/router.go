@@ -1,7 +1,9 @@
 package http
 
 import (
+	"log/slog"
 	"net/http"
+	"time"
 
 	"botop/apps/api/internal/handler"
 )
@@ -27,7 +29,34 @@ func NewRouter(goalHandler handler.GoalHandler, assessmentHandler handler.Assess
 	mux.HandleFunc("PUT /api/v1/settings/llm", settingsHandler.PutLLMSettings)
 	mux.HandleFunc("POST /api/v1/settings/llm/test", settingsHandler.TestLLMSettings)
 
-	return withCORS(mux)
+	return withCORS(withLogging(mux))
+}
+
+type responseWriter struct {
+	http.ResponseWriter
+	statusCode int
+}
+
+func (rw *responseWriter) WriteHeader(code int) {
+	rw.statusCode = code
+	rw.ResponseWriter.WriteHeader(code)
+}
+
+func withLogging(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		wrapped := &responseWriter{ResponseWriter: w, statusCode: http.StatusOK}
+		
+		next.ServeHTTP(wrapped, r)
+		
+		duration := time.Since(start)
+		slog.Info("http request",
+			slog.String("method", r.Method),
+			slog.String("path", r.URL.Path),
+			slog.Int("status", wrapped.statusCode),
+			slog.Duration("duration", duration),
+		)
+	})
 }
 
 func withCORS(next http.Handler) http.Handler {

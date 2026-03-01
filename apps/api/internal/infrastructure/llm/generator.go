@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -178,15 +179,14 @@ func (g *Generator) generateOpenAI(ctx context.Context, in AssessmentGenerationI
 
 	resp, err := g.client.Do(req)
 	if err != nil {
-		log.Printf(
-			"[assessment-llm] openai request failed provider=%s model=%s domain=%s target_level=%s question_count=%d elapsed_ms=%d err=%v",
-			in.Settings.Provider,
-			in.Settings.Model,
-			in.Domain,
-			in.TargetLevel,
-			in.QuestionCount,
-			time.Since(startedAt).Milliseconds(),
-			err,
+		slog.Error("openai request failed",
+			slog.String("provider", string(in.Settings.Provider)),
+			slog.String("model", in.Settings.Model),
+			slog.String("domain", in.Domain),
+			slog.String("target_level", in.TargetLevel),
+			slog.Int("question_count", in.QuestionCount),
+			slog.Int64("elapsed_ms", time.Since(startedAt).Milliseconds()),
+			slog.String("error", err.Error()),
 		)
 		return nil, err
 	}
@@ -194,15 +194,15 @@ func (g *Generator) generateOpenAI(ctx context.Context, in AssessmentGenerationI
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		log.Printf(
-			"[assessment-llm] openai api error provider=%s model=%s domain=%s target_level=%s question_count=%d status=%d elapsed_ms=%d",
-			in.Settings.Provider,
-			in.Settings.Model,
-			in.Domain,
-			in.TargetLevel,
-			in.QuestionCount,
-			resp.StatusCode,
-			time.Since(startedAt).Milliseconds(),
+		slog.Error("openai api error",
+			slog.String("provider", string(in.Settings.Provider)),
+			slog.String("model", in.Settings.Model),
+			slog.String("domain", in.Domain),
+			slog.String("target_level", in.TargetLevel),
+			slog.Int("question_count", in.QuestionCount),
+			slog.Int("status", resp.StatusCode),
+			slog.Int64("elapsed_ms", time.Since(startedAt).Milliseconds()),
+			slog.String("response_body", strings.TrimSpace(string(msg))),
 		)
 		return nil, fmt.Errorf("openai api error: %s", strings.TrimSpace(string(msg)))
 	}
