@@ -3,10 +3,13 @@ export type AssessmentOption = {
   text: string;
 };
 
+export const ASSESSMENT_UNCERTAIN_OPTION_ID = "__uncertain__";
+
 export type AssessmentQuestion = {
   id: string;
   prompt: string;
   difficulty?: "foundation" | "intermediate" | "advanced";
+  difficultyLevel?: string;
   skillTag?: string;
   options: AssessmentOption[];
 };

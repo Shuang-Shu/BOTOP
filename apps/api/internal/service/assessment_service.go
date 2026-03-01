@@ -130,6 +130,7 @@ const (
 	assessmentFutureWindowSize  = 5
 	assessmentStableGroupTarget = 2
 	defaultAssessmentDifficulty = "intermediate"
+	assessmentUncertainOptionID = "__uncertain__"
 )
 
 func (s AssessmentService) Start(ctx context.Context, in StartAssessmentInput) (domain.AssessmentSession, domain.AssessmentQuestion, int, error) {
@@ -195,11 +196,15 @@ func (s AssessmentService) Submit(ctx context.Context, in SubmitAnswerInput) (Su
 	if current.ID != in.QuestionID {
 		return SubmitAnswerResult{}, ErrInvalidAssessmentInput
 	}
+	optionID := strings.TrimSpace(in.OptionID)
+	if !isValidAssessmentOptionID(optionID, current.Options) {
+		return SubmitAnswerResult{}, ErrInvalidAssessmentInput
+	}
 
-	if current.CorrectOptionID == in.OptionID {
+	if current.CorrectOptionID == optionID {
 		session.CorrectCount++
 	}
-	if err := s.questionRepo.SaveAnswer(ctx, session.ID, session.CurrentIndex, in.OptionID); err != nil {
+	if err := s.questionRepo.SaveAnswer(ctx, session.ID, session.CurrentIndex, optionID); err != nil {
 		return SubmitAnswerResult{}, err
 	}
 	session.CurrentIndex++
@@ -1378,20 +1383,17 @@ func buildGroupLoadStates(session domain.AssessmentSession, isGenerating bool) [
 }
 
 func initialDifficulty(targetLevel string) string {
-	switch normalizeDifficulty(targetLevel) {
-	case "foundation", "advanced":
-		return normalizeDifficulty(targetLevel)
-	default:
+	normalized := normalizeDifficulty(targetLevel)
+	if normalized == "" {
 		return defaultAssessmentDifficulty
 	}
+	return normalized
 }
 
 func normalizeDifficulty(value string) string {
-	switch strings.TrimSpace(strings.ToLower(value)) {
-	case "foundation", "advanced":
-		return strings.TrimSpace(strings.ToLower(value))
-	case "intermediate":
-		return "intermediate"
+	switch domain.AssessmentDifficultyBand(value) {
+	case "foundation", "advanced", "intermediate":
+		return domain.AssessmentDifficultyBand(value)
 	default:
 		return defaultAssessmentDifficulty
 	}
@@ -1443,4 +1445,16 @@ func batchAccuracy(items []domain.AssessmentQuestion) float64 {
 		}
 	}
 	return float64(correct) / float64(len(items))
+}
+
+func isValidAssessmentOptionID(optionID string, options []domain.AssessmentOption) bool {
+	if optionID == assessmentUncertainOptionID {
+		return true
+	}
+	for _, option := range options {
+		if option.ID == optionID {
+			return true
+		}
+	}
+	return false
 }

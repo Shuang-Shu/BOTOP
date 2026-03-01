@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -19,6 +20,7 @@ import (
 type AssessmentGenerationInput struct {
 	Domain         string
 	TargetLevel    string
+	DifficultyBand string
 	LearningIntent string
 	QuestionCount  int
 	Settings       domain.LLMSettings
@@ -223,6 +225,7 @@ func (g *Generator) generateOpenAI(ctx context.Context, in AssessmentGenerationI
 	content := data.Choices[0].Message.Content
 	items, err := parseQuestionsJSON(content, in.QuestionCount)
 	if err == nil {
+		alignGeneratedQuestionLevels(items, in.TargetLevel, in.DifficultyBand)
 		log.Printf(
 			"[assessment-llm] openai generated provider=%s model=%s domain=%s target_level=%s question_count=%d elapsed_ms=%d",
 			in.Settings.Provider,
@@ -294,6 +297,7 @@ func (g *Generator) generateOpenAI(ctx context.Context, in AssessmentGenerationI
 		in.QuestionCount,
 		time.Since(startedAt).Milliseconds(),
 	)
+	alignGeneratedQuestionLevels(items, in.TargetLevel, in.DifficultyBand)
 	return items, nil
 }
 
@@ -370,6 +374,7 @@ func (g *Generator) generateAnthropic(ctx context.Context, in AssessmentGenerati
 	content := data.Content[0].Text
 	items, err := parseQuestionsJSON(content, in.QuestionCount)
 	if err == nil {
+		alignGeneratedQuestionLevels(items, in.TargetLevel, in.DifficultyBand)
 		log.Printf(
 			"[assessment-llm] anthropic generated provider=%s model=%s domain=%s target_level=%s question_count=%d elapsed_ms=%d",
 			in.Settings.Provider,
@@ -441,11 +446,15 @@ func (g *Generator) generateAnthropic(ctx context.Context, in AssessmentGenerati
 		in.QuestionCount,
 		time.Since(startedAt).Milliseconds(),
 	)
+	alignGeneratedQuestionLevels(items, in.TargetLevel, in.DifficultyBand)
 	return items, nil
 }
 
 func buildPrompt(in AssessmentGenerationInput) string {
-	return fmt.Sprintf("你将生成结构化测评题数据。学习领域：\"%s\"，目标等级：\"%s\"，学习意图：\"%s\"。请一次生成 %d 道题，并且只输出 JSON，不要 markdown 或解释文本。JSON 必须符合如下结构：{\"schemaVersion\":\"assessment.v1\",\"questions\":[{\"id\":\"q1\",\"prompt\":\"题干\",\"difficulty\":\"foundation|intermediate|advanced\",\"skillTag\":\"具体知识点\",\"options\":[{\"id\":\"a\",\"text\":\"选项A\"},{\"id\":\"b\",\"text\":\"选项B\"},{\"id\":\"c\",\"text\":\"选项C\"},{\"id\":\"d\",\"text\":\"选项D\"}],\"correctOptionId\":\"a\"}]}。约束：1) 每题必须 4 个选项且仅 1 个正确答案；2) 题目难度由浅到深分布；3) skillTag 需可用于后续知识点统计；4) 四个选项都必须紧扣题干与主题，错误项也要具备迷惑性，不能出现明显离题、空泛或敷衍表述；5) 四个选项的信息密度、句式完整度和长度必须接近，禁止把正确答案写成明显最长、最完整、最严密的一项；6) 不要使用“以上都对/以上都错”等取巧选项。", in.Domain, in.TargetLevel, in.LearningIntent, in.QuestionCount)
+	if strings.TrimSpace(in.DifficultyBand) == "" {
+		in.DifficultyBand = domain.AssessmentDifficultyBand(in.TargetLevel)
+	}
+	return fmt.Sprintf("你将生成结构化测评题数据。学习领域：\"%s\"，目标等级：\"%s\"，当前批次难度带：\"%s\"，学习意图：\"%s\"。请一次生成 %d 道题，并且只输出 JSON，不要 markdown 或解释文本。JSON 必须符合如下结构：{\"schemaVersion\":\"assessment.v1\",\"questions\":[{\"id\":\"q1\",\"prompt\":\"题干\",\"difficulty\":\"foundation|intermediate|advanced\",\"difficultyLevel\":\"新人·一阶|...|顶尖·四阶\",\"skillTag\":\"具体知识点\",\"options\":[{\"id\":\"a\",\"text\":\"选项A\"},{\"id\":\"b\",\"text\":\"选项B\"},{\"id\":\"c\",\"text\":\"选项C\"},{\"id\":\"d\",\"text\":\"选项D\"}],\"correctOptionId\":\"a\"}]}。约束：1) 每题必须 4 个选项且仅 1 个正确答案；2) 每题必须同时给出粗粒度 difficulty 和精细 difficultyLevel，且二者必须对齐；3) 当前批次题目的 difficulty 必须全部落在 %s；4) difficultyLevel 必须从系统等级中选择，并与 difficulty 对齐：foundation 对应“新人”，intermediate 对应“进阶”，advanced 对应“高级/顶尖”；5) skillTag 需可用于后续知识点统计；6) 四个选项都必须紧扣题干与主题，错误项也要具备迷惑性，不能出现明显离题、空泛或敷衍表述；7) 四个选项的信息密度、句式完整度和长度必须接近，禁止把正确答案写成明显最长、最完整、最严密的一项；8) 不要使用“以上都对/以上都错”等取巧选项。", in.Domain, in.TargetLevel, in.DifficultyBand, in.LearningIntent, in.QuestionCount, in.DifficultyBand)
 }
 
 func budgetPlannerSystemPrompt() string {
@@ -600,6 +609,7 @@ func parseQuestionsJSON(raw string, expectedCount int) ([]domain.AssessmentQuest
 			ID              string `json:"id"`
 			Prompt          string `json:"prompt"`
 			Difficulty      string `json:"difficulty"`
+			DifficultyLevel string `json:"difficultyLevel"`
 			SkillTag        string `json:"skillTag"`
 			CorrectOptionID string `json:"correctOptionId"`
 			Answer          string `json:"answer"`
@@ -610,7 +620,7 @@ func parseQuestionsJSON(raw string, expectedCount int) ([]domain.AssessmentQuest
 		} `json:"questions"`
 	}
 	if err := json.Unmarshal([]byte(clean), &data); err != nil {
-		return nil, err
+		return nil, annotateJSONParseError(clean, err)
 	}
 
 	if len(data.Questions) < expectedCount {
@@ -632,6 +642,7 @@ func parseQuestionsJSON(raw string, expectedCount int) ([]domain.AssessmentQuest
 			ID:              q.ID,
 			Prompt:          q.Prompt,
 			Difficulty:      strings.TrimSpace(q.Difficulty),
+			DifficultyLevel: strings.TrimSpace(q.DifficultyLevel),
 			SkillTag:        strings.TrimSpace(q.SkillTag),
 			Options:         opts,
 			CorrectOptionID: correctOptionID,
@@ -645,6 +656,21 @@ func parseQuestionsJSON(raw string, expectedCount int) ([]domain.AssessmentQuest
 }
 
 func validateQuestionQuality(question domain.AssessmentQuestion) error {
+	normalizedDifficulty := domain.AssessmentDifficultyBand(question.Difficulty)
+	if normalizedDifficulty == "" {
+		normalizedDifficulty = "intermediate"
+	}
+	question.Difficulty = normalizedDifficulty
+
+	normalizedLevel := domain.NormalizeAssessmentLevelLabel(question.DifficultyLevel)
+	if normalizedLevel == "" {
+		normalizedLevel = domain.DefaultAssessmentLevelForBand(normalizedDifficulty)
+	}
+	if domain.AssessmentDifficultyBand(normalizedLevel) != normalizedDifficulty {
+		normalizedLevel = domain.DefaultAssessmentLevelForBand(normalizedDifficulty)
+	}
+	question.DifficultyLevel = normalizedLevel
+
 	if len(question.Options) != 4 {
 		return fmt.Errorf("question %s has %d options", question.ID, len(question.Options))
 	}
@@ -712,6 +738,40 @@ func validateQuestionQuality(question domain.AssessmentQuestion) error {
 	return nil
 }
 
+func alignGeneratedQuestionLevels(items []domain.AssessmentQuestion, targetLevel string, difficultyBand string) {
+	fallbackLevel := defaultGeneratedLevel(targetLevel, difficultyBand)
+	for idx := range items {
+		items[idx].Difficulty = domain.AssessmentDifficultyBand(items[idx].Difficulty)
+		if items[idx].Difficulty == "" {
+			items[idx].Difficulty = difficultyBand
+		}
+		if items[idx].Difficulty == "" {
+			items[idx].Difficulty = domain.AssessmentDifficultyBand(targetLevel)
+		}
+		if items[idx].Difficulty == "" {
+			items[idx].Difficulty = "intermediate"
+		}
+
+		if normalizedLevel := domain.NormalizeAssessmentLevelLabel(items[idx].DifficultyLevel); normalizedLevel != "" {
+			items[idx].DifficultyLevel = normalizedLevel
+		} else {
+			items[idx].DifficultyLevel = fallbackLevel
+		}
+
+		if domain.AssessmentDifficultyBand(items[idx].DifficultyLevel) != items[idx].Difficulty {
+			items[idx].DifficultyLevel = defaultGeneratedLevel(targetLevel, items[idx].Difficulty)
+		}
+	}
+}
+
+func defaultGeneratedLevel(targetLevel string, difficultyBand string) string {
+	normalizedTarget := domain.NormalizeAssessmentTargetLevel(targetLevel)
+	if normalizedTarget != "" && domain.AssessmentDifficultyBand(normalizedTarget) == strings.TrimSpace(strings.ToLower(difficultyBand)) {
+		return normalizedTarget
+	}
+	return domain.DefaultAssessmentLevelForBand(difficultyBand)
+}
+
 func normalizeJSONCandidate(raw string) string {
 	replacer := strings.NewReplacer(
 		"“", "\"",
@@ -721,9 +781,117 @@ func normalizeJSONCandidate(raw string) string {
 		"\u00a0", " ",
 	)
 	clean := replacer.Replace(strings.TrimSpace(raw))
+	clean = strings.TrimPrefix(strings.ToValidUTF8(clean, ""), "\ufeff")
+	clean = escapeLikelyUnescapedInnerQuotes(clean)
 	clean = strings.ReplaceAll(clean, ",}", "}")
 	clean = strings.ReplaceAll(clean, ",]", "]")
 	return clean
+}
+
+func buildJSONRepairPrompt(raw string) string {
+	return fmt.Sprintf("下面是一段无法被标准 JSON 解析器接受的测评题草稿。请你重新输出为严格合法的 JSON 对象，并保持 questions 结构。要求：1) 所有字符串都必须使用双引号并正确转义；2) 若字符串内部出现书名、术语或引用的双引号，必须写成 \\\"；3) 删除任何解释文本或 markdown；4) 只输出最终 JSON 对象本体。\n待修复内容如下：\n%s", raw)
+}
+
+func annotateJSONParseError(clean string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var syntaxErr *json.SyntaxError
+	if errors.As(err, &syntaxErr) {
+		return fmt.Errorf("%w (near %q)", err, jsonSyntaxSnippet(clean, int(syntaxErr.Offset)))
+	}
+	return err
+}
+
+func jsonSyntaxSnippet(raw string, offset int) string {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(raw) {
+		offset = len(raw)
+	}
+
+	start := offset - 40
+	if start < 0 {
+		start = 0
+	}
+	for start > 0 && !utf8.RuneStart(raw[start]) {
+		start--
+	}
+
+	end := offset + 40
+	if end > len(raw) {
+		end = len(raw)
+	}
+	for end < len(raw) && !utf8.RuneStart(raw[end]) {
+		end++
+	}
+
+	snippet := strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(raw[start:end])
+	if start > 0 {
+		snippet = "..." + snippet
+	}
+	if end < len(raw) {
+		snippet += "..."
+	}
+	return snippet
+}
+
+func escapeLikelyUnescapedInnerQuotes(raw string) string {
+	if strings.Count(raw, "\"") < 2 {
+		return raw
+	}
+
+	var builder strings.Builder
+	builder.Grow(len(raw) + 16)
+	inString := false
+
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '"' {
+			builder.WriteByte(raw[i])
+			continue
+		}
+		if isEscapedJSONStringQuote(raw, i) {
+			builder.WriteByte(raw[i])
+			continue
+		}
+		if !inString {
+			inString = true
+			builder.WriteByte(raw[i])
+			continue
+		}
+
+		next := nextSignificantJSONByte(raw, i+1)
+		if next == 0 || next == ',' || next == '}' || next == ']' || next == ':' {
+			inString = false
+			builder.WriteByte(raw[i])
+			continue
+		}
+
+		builder.WriteString("\\\"")
+	}
+
+	return builder.String()
+}
+
+func isEscapedJSONStringQuote(raw string, index int) bool {
+	backslashes := 0
+	for i := index - 1; i >= 0 && raw[i] == '\\'; i-- {
+		backslashes++
+	}
+	return backslashes%2 == 1
+}
+
+func nextSignificantJSONByte(raw string, start int) byte {
+	for i := start; i < len(raw); i++ {
+		switch raw[i] {
+		case ' ', '\n', '\r', '\t':
+			continue
+		default:
+			return raw[i]
+		}
+	}
+	return 0
 }
 
 func isLikelyJSONFormatError(err error) bool {
@@ -745,8 +913,8 @@ func (g *Generator) repairOpenAIJSON(ctx context.Context, settings domain.LLMSet
 	payload := map[string]any{
 		"model": settings.Model,
 		"messages": []map[string]string{
-			{"role": "system", "content": "你是 JSON 修复器。把用户提供的测评题 JSON 修复为严格合法的 JSON，只输出 JSON 对象本体，不要解释。必须保留 questions 结构。"},
-			{"role": "user", "content": raw},
+			{"role": "system", "content": "你是严谨的 JSON 修复器。你会把用户提供的测评题草稿重写为严格合法的 JSON。只输出 JSON 对象本体，不要解释、不要 markdown、不要代码块。必须保留 schemaVersion 和 questions 结构，并修复所有未转义双引号、缺失逗号、错误包裹符号等格式问题。"},
+			{"role": "user", "content": buildJSONRepairPrompt(raw)},
 		},
 		"temperature": 0,
 		"top_p":       1,
@@ -820,9 +988,9 @@ func (g *Generator) repairAnthropicJSON(ctx context.Context, settings domain.LLM
 		"model":       settings.Model,
 		"max_tokens":  settings.MaxTokens,
 		"temperature": 0,
-		"system":      "你是 JSON 修复器。把用户提供的测评题 JSON 修复为严格合法的 JSON，只输出 JSON 对象本体，不要解释。必须保留 questions 结构。",
+		"system":      "你是严谨的 JSON 修复器。你会把用户提供的测评题草稿重写为严格合法的 JSON。只输出 JSON 对象本体，不要解释、不要 markdown、不要代码块。必须保留 schemaVersion 和 questions 结构，并修复所有未转义双引号、缺失逗号、错误包裹符号等格式问题。",
 		"messages": []map[string]string{
-			{"role": "user", "content": raw},
+			{"role": "user", "content": buildJSONRepairPrompt(raw)},
 		},
 	}
 	body, _ := json.Marshal(payload)

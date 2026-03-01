@@ -553,7 +553,8 @@ func (r *AssessmentSQLiteRepository) ListByDomainAndDifficultyForUser(ctx contex
 			Select("assessment_questions.fingerprint").
 			Joins("JOIN assessment_sessions ON assessment_sessions.id = assessment_questions.session_id").
 			Where("assessment_sessions.user_id = ?", strings.TrimSpace(userID)).
-			Where("assessment_questions.answered_at IS NOT NULL")
+			Where("assessment_questions.answered_at IS NOT NULL").
+			Where("assessment_questions.fingerprint <> ''")
 		query = query.Where("fingerprint NOT IN (?)", subQuery)
 	}
 

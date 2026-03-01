@@ -119,7 +119,7 @@ func (h AssessmentHandler) SubmitAnswer(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	slog.Info("answer submitted", slog.String("session_id", sessionID), slog.Int("question_index", req.QuestionIndex), slog.Bool("completed", result.Completed))
+	slog.Info("answer submitted", slog.String("session_id", sessionID), slog.String("question_id", req.QuestionID), slog.Bool("completed", result.Completed))
 	writeJSON(w, http.StatusOK, result)
 }
 

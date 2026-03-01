@@ -6,13 +6,25 @@ import { useBaselines, useStartAssessment } from "@/features/goals/hooks/useAsse
 import { useCreateGoal, useGoals } from "@/features/goals/hooks/useGoals";
 import { useGoalDraftStore } from "@/features/goals/state/goalDraftStore";
 import type { Goal } from "@/features/goals/types/goal";
-import { formatAssessmentLevel } from "@/features/goals/utils/level";
+import {
+  composeAssessmentLevel,
+  formatAssessmentLevel,
+  getAssessmentLevelOptions,
+  getAssessmentLevelStageOptions,
+  getAssessmentLevelTheme,
+  getAssessmentLevelTierOptions,
+  splitAssessmentLevel
+} from "@/features/goals/utils/level";
 import { HTTPError } from "@/shared/api/httpClient";
+
+const assessmentLevelOptions = getAssessmentLevelOptions();
+const assessmentLevelSet = new Set<string>(assessmentLevelOptions);
+const assessmentLevelTiers = getAssessmentLevelTierOptions();
 
 const goalSchema = z.object({
   userId: z.string().min(1),
   domain: z.string().min(1),
-  targetLevel: z.string().min(1),
+  targetLevel: z.string().refine((value) => assessmentLevelSet.has(value), "请选择系统等级"),
   assessmentCount: z.number().int().min(30),
   cycleDays: z.number().int().positive(),
   dailyMinutes: z.number().int().positive().max(1440),
@@ -34,6 +46,16 @@ export function GoalPage() {
   const avgMinutes = totalGoals === 0 ? 0 : Math.round(goals.reduce((sum, item) => sum + item.dailyMinutes, 0) / totalGoals);
   const isGenerating = activeGenerationTarget !== null;
   const isCreateGenerating = activeGenerationTarget === "create";
+  const selectedTargetLevel = splitAssessmentLevel(draft.targetLevel);
+  const summaryTheme = getAssessmentLevelTheme(selectedTargetLevel.label);
+  const assessmentLevelStages = getAssessmentLevelStageOptions(selectedTargetLevel.tier);
+  const targetSnapshot = [
+    draft.domain || "待填写领域",
+    selectedTargetLevel.label,
+    `最低 ${draft.assessmentCount} 题`,
+    `${draft.cycleDays} 天`,
+    `${draft.dailyMinutes} 分钟/天`
+  ].join(" · ");
 
   const startAndNavigate = async (payload: {
     userId: string;
@@ -86,7 +108,10 @@ export function GoalPage() {
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
 
-    const parsed = goalSchema.safeParse(draft);
+    const parsed = goalSchema.safeParse({
+      ...draft,
+      targetLevel: selectedTargetLevel.label
+    });
     if (!parsed.success) {
       setSubmitError("请完整填写目标信息，且最低题量不能低于 30。");
       return;
@@ -158,67 +183,123 @@ export function GoalPage() {
       </section>
 
       <section className="workbench">
-        <section className="card">
+        <section className="card goal-setup-card">
           <div className="card-header">
             <h2>目标设定</h2>
             <p>提交后自动进入测评</p>
           </div>
-          <form className="grid grid-two" onSubmit={onSubmit}>
-            <label>
-              用户 ID
-              <input value={draft.userId} onChange={(e) => update({ userId: e.target.value })} />
-            </label>
+          <form className="goal-form" onSubmit={onSubmit}>
+            <div className={`goal-form-summary goal-form-summary-tier-${summaryTheme}`} aria-live="polite">
+              <span>提交摘要</span>
+              <strong>{selectedTargetLevel.label}</strong>
+              <p>{targetSnapshot}</p>
+            </div>
 
-            <label>
-              学习领域
-              <input value={draft.domain} onChange={(e) => update({ domain: e.target.value })} />
-            </label>
+            <section className="goal-form-section">
+              <div className="goal-form-section-head">
+                <strong>基础信息</strong>
+                <p>先确认用户和学习领域，后续历史与当前水平都会按这两个维度关联。</p>
+              </div>
+              <div className="grid grid-two goal-form-grid">
+                <label>
+                  用户 ID
+                  <input value={draft.userId} onChange={(e) => update({ userId: e.target.value })} />
+                </label>
 
-            <label>
-              目标等级
-              <input value={draft.targetLevel} onChange={(e) => update({ targetLevel: e.target.value })} />
-            </label>
-            <label>
-              最低题量（至少 30）
-              <input
-                type="number"
-                min={30}
-                value={draft.assessmentCount}
-                onChange={(e) => update({ assessmentCount: Number(e.target.value) })}
-              />
-            </label>
+                <label>
+                  学习领域
+                  <input value={draft.domain} onChange={(e) => update({ domain: e.target.value })} />
+                </label>
+              </div>
+            </section>
 
-            <label>
-              周期（天）
-              <input
-                type="number"
-                min={1}
-                value={draft.cycleDays}
-                onChange={(e) => update({ cycleDays: Number(e.target.value) })}
-              />
-            </label>
+            <section className="goal-form-section">
+              <div className="goal-form-section-head">
+                <strong>目标与测评参数</strong>
+                <p>系统会按目标等级对齐题目难度，并在基线测试阶段优先复用匹配题库。</p>
+              </div>
+              <div className="grid grid-two goal-form-grid">
+                <div className="goal-level-picker">
+                  <label>
+                    目标段位
+                    <select
+                      value={selectedTargetLevel.tier}
+                      onChange={(e) => update({ targetLevel: composeAssessmentLevel(e.target.value, selectedTargetLevel.stage) })}
+                    >
+                      {assessmentLevelTiers.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    子阶
+                    <select
+                      value={selectedTargetLevel.stage}
+                      onChange={(e) => update({ targetLevel: composeAssessmentLevel(selectedTargetLevel.tier, e.target.value) })}
+                    >
+                      {assessmentLevelStages.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
 
-            <label>
-              每日学习（分钟）
-              <input
-                type="number"
-                min={1}
-                max={1440}
-                value={draft.dailyMinutes}
-                onChange={(e) => update({ dailyMinutes: Number(e.target.value) })}
-              />
-            </label>
+                <label>
+                  最低题量（至少 30）
+                  <input
+                    type="number"
+                    min={30}
+                    value={draft.assessmentCount}
+                    onChange={(e) => update({ assessmentCount: Number(e.target.value) })}
+                  />
+                </label>
 
-            <label className="full-row">
-              学习意图
-              <textarea value={draft.learningIntent} onChange={(e) => update({ learningIntent: e.target.value })} />
-            </label>
+                <label>
+                  周期（天）
+                  <input
+                    type="number"
+                    min={1}
+                    value={draft.cycleDays}
+                    onChange={(e) => update({ cycleDays: Number(e.target.value) })}
+                  />
+                </label>
 
-            <button className="primary-btn full-row" type="submit" disabled={createMutation.isPending || startAssessmentMutation.isPending || isGenerating}>
-              {createMutation.isPending || isCreateGenerating ? "提交中..." : "创建目标并开始测评"}
-            </button>
+                <label>
+                  每日学习（分钟）
+                  <input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    value={draft.dailyMinutes}
+                    onChange={(e) => update({ dailyMinutes: Number(e.target.value) })}
+                  />
+                </label>
+              </div>
+            </section>
+
+            <section className="goal-form-section">
+              <div className="goal-form-section-head">
+                <strong>学习意图</strong>
+                <p>用一句话描述这轮学习要解决什么，便于后续报告保持上下文一致。</p>
+              </div>
+              <label>
+                学习意图
+                <textarea value={draft.learningIntent} onChange={(e) => update({ learningIntent: e.target.value })} />
+              </label>
+            </section>
+
+            <div className="goal-submit-bar">
+              <p className="goal-submit-hint">提交后会立刻进入基线测试，首题就按当前目标等级开始对齐。</p>
+              <button className="primary-btn goal-submit-btn" type="submit" disabled={createMutation.isPending || startAssessmentMutation.isPending || isGenerating}>
+                {createMutation.isPending || isCreateGenerating ? "提交中..." : "创建目标并开始测评"}
+              </button>
+            </div>
             {isCreateGenerating && (
-              <div className="full-row progress-wrap">
+              <div className="progress-wrap">
                 <div className="progress-track">
                   <div className="progress-fill" style={{ width: `${generationProgress}%` }} />
                 </div>
@@ -227,7 +308,7 @@ export function GoalPage() {
                 </span>
               </div>
             )}
-            {submitError && <p className="error-text full-row">{submitError}</p>}
+            {submitError && <p className="error-text">{submitError}</p>}
           </form>
         </section>
 
@@ -244,7 +325,7 @@ export function GoalPage() {
               <li key={goal.id} className="goal-item">
                 <div>
                   <strong>{goal.domain}</strong>
-                  <p>{goal.targetLevel} · 最低 {goal.assessmentCount} 题</p>
+                  <p>{formatAssessmentLevel(goal.targetLevel)} · 最低 {goal.assessmentCount} 题</p>
                 </div>
                 <div className="goal-meta">
                   <span>{goal.cycleDays} 天</span>

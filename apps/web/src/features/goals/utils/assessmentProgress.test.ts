@@ -35,7 +35,7 @@ describe("resolveAssessmentGroupLoadStates", () => {
     ]);
   });
 
-  test("marks the next unloaded group as loading when prefetch is likely in progress", () => {
+  test("keeps backend-provided loading states", () => {
     const states = resolveAssessmentGroupLoadStates({
       progress: 10,
       total: 40,
@@ -51,7 +51,7 @@ describe("resolveAssessmentGroupLoadStates", () => {
 
     expect(states).toEqual([
       { groupIndex: 3, status: "current" },
-      { groupIndex: 4, status: "loading" },
+      { groupIndex: 4, status: "unloaded" },
       { groupIndex: 5, status: "unloaded" },
       { groupIndex: 6, status: "unloaded" },
       { groupIndex: 7, status: "unloaded" }
