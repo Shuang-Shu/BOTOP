@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBaselineReports, useBaselines, useSubmitAnswer } from "@/features/goals/hooks/useAssessment";
+import { ASSESSMENT_UNCERTAIN_OPTION_ID } from "@/features/goals/types/assessment";
 import type {
   AssessmentGroupLoadState,
   AssessmentQuestion,
@@ -54,7 +55,14 @@ function formatGroupStatusLabel(status: AssessmentGroupLoadState["status"]) {
 }
 
 function formatAnswerFeedbackLabel(status: AssessmentAnswerFeedbackStatus) {
-  return status === "correct" ? "回答正确" : "回答错误";
+  switch (status) {
+    case "correct":
+      return "回答正确";
+    case "uncertain":
+      return "已标记不确定";
+    default:
+      return "回答错误";
+  }
 }
 
 export function AssessmentPage() {
@@ -117,13 +125,12 @@ export function AssessmentPage() {
     );
   }
 
-  const onSubmit = async () => {
-    if (!selectedOption) return;
+  const submitAnswer = async (optionId: string, intent: "selected" | "uncertain") => {
     const response = await submitMutation.mutateAsync({
       questionId: state.question.id,
-      optionId: selectedOption
+      optionId
     });
-    const feedback = resolveAssessmentAnswerFeedback(state.correctCount, response.correctCount);
+    const feedback = resolveAssessmentAnswerFeedback(state.correctCount, response.correctCount, intent);
 
     setAnswerFeedback(feedback);
     await new Promise<void>((resolve) => {
@@ -183,6 +190,15 @@ export function AssessmentPage() {
     }
   };
 
+  const onSubmit = async () => {
+    if (!selectedOption) return;
+    await submitAnswer(selectedOption, "selected");
+  };
+
+  const onSubmitUncertain = async () => {
+    await submitAnswer(ASSESSMENT_UNCERTAIN_OPTION_ID, "uncertain");
+  };
+
   const currentGroup = Math.floor(state.progress / 5) + 1;
   const totalGroups = Math.ceil(state.total / 5);
   const groupProgress = (state.progress % 5) + 1;
@@ -196,6 +212,7 @@ export function AssessmentPage() {
     groupLoadStates: state.groupLoadStates
   });
   const isAnswerTransitioning = answerFeedback !== null;
+  const isSubmittingAnswer = submitMutation.isPending || isAnswerTransitioning;
 
   return (
     <main className="layout layout-wide">
@@ -283,16 +300,22 @@ export function AssessmentPage() {
                       name="answer"
                       value={option.id}
                       checked={selectedOption === option.id}
-                      disabled={submitMutation.isPending || isAnswerTransitioning}
+                      disabled={isSubmittingAnswer}
                       onChange={(e) => setSelectedOption(e.target.value)}
                     />
                     <span>{option.text}</span>
                   </label>
                 ))}
               </div>
-              <button className="primary-btn" onClick={onSubmit} disabled={!selectedOption || submitMutation.isPending || isAnswerTransitioning}>
-                {submitMutation.isPending ? "提交中..." : isAnswerTransitioning ? "切换中..." : "提交答案"}
-              </button>
+              <div className="assessment-action-row">
+                <button className="primary-btn" onClick={onSubmit} disabled={!selectedOption || isSubmittingAnswer}>
+                  {submitMutation.isPending ? "提交中..." : isAnswerTransitioning ? "切换中..." : "提交答案"}
+                </button>
+                <button className="secondary-btn assessment-uncertain-btn" onClick={onSubmitUncertain} disabled={isSubmittingAnswer}>
+                  {submitMutation.isPending ? "提交中..." : isAnswerTransitioning ? "切换中..." : "不确定"}
+                </button>
+              </div>
+              <p className="assessment-action-hint">没把握时可直接标记“不确定”，系统会记录这是一条低确定性作答并继续下一题。</p>
             </>
           )}
 

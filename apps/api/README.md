@@ -31,6 +31,7 @@
     - `PUT /api/v1/settings/llm` 与 `POST /api/v1/settings/llm/test` 在 `apiKey` 为空字符串时会复用已保存密钥。
     - `GET /api/v1/baseline-reports/{userId}` 返回结构化长期基线报告历史列表，按测评会话保留记录，包含 `sessionId`、`domain`、`topics[]`、topic 分数、置信度、证据数、摘要等字段。
     - `GET /api/v1/assessments/{id}/progress` 与答题提交结果会额外返回 `minQuestionCount`、`confidence`、`canStopEarly`、`groupLoadStates` 等动态测评字段，供前端展示题组缓冲窗口。
+    - `POST /api/v1/assessments/{id}/answers` 现在会校验 `optionId` 必须是题目真实选项之一，或前端保留值 `__uncertain__`；后者表示用户标记“不确定”，会推进流程但不会增加正确数。
 - 数据库：SQLite（自动迁移 `goals` 表）。
 
 ## 使用方式（启动/构建/配置)
@@ -39,6 +40,7 @@
 - 配置：
   - `API_ADDR`（默认 `:24657`）
   - `SQLITE_PATH`（默认：从仓库根目录启动时使用 `apps/api/botop.db`；从 `apps/api` 目录启动时使用 `./botop.db`）
+  - `LOG_LEVEL`（日志级别，可选值：`debug`、`info`、`warn`、`error`，默认 `info`）
   - `OPENAI_STYLE_BASE_URL` / `OPENAI_STYLE_API_KEY` / `OPENAI_STYLE_MODEL`（OpenAI 场景“读取系统预设值”默认读取；兼容旧变量 `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL`）
   - `ANTHROPIC_BASE_URL` / `MODEL_ID` / `ANTHROPIC_API_KEY`（可用于 LLM 设置预填）
 
@@ -66,3 +68,7 @@
 - 2026-03-01：修复题库复用导致的同会话重复出题：批次准备现在会排除当前 session 已出现过的题目，必要时用 LLM 补足唯一题，避免后续分组继续捞回上一组题。
 - 2026-03-01：基线结果等级从粗粒度三级扩展为“新人 / 进阶 / 高级 / 顶尖”四个顶级层级，并细分为 16 档子等级；后端会直接返回如 `新人·一阶`、`顶尖·四阶` 这类细粒度等级结果。
 - 2026-03-01：测评题量改为动态模式：启动时由 LLM 规划建议上限、用户只提供最低题量；达到最低题量后，系统在每个 5 题组边界基于 topic 证据、最近正确率和稳定组状态评估是否提前结束，并以双缓冲方式后台预取下一组。
+- 2026-03-01：未来题组 `loading` 状态改为以后端真实预取状态返回，不再由前端长期猜测；题库复用会优先排除该用户已做过的题，并为每道题保留精细等级字段，目标等级输入也统一规范到系统 16 档等级体系。
+- 2026-03-01：答题提交新增保留值 `__uncertain__` 支持前端“不确定”按钮；服务层同时收紧 `optionId` 校验，拒绝不属于当前题目的任意字符串提交。
+- 2026-03-01：加固测评题 JSON 本地修复：新增对字符串内部未转义双引号的启发式转义，并在解析失败日志中附带附近上下文片段，便于定位 OpenAI-style 模型返回的坏 JSON。
+- 2026-03-02：引入结构化日志（`log/slog`）：在 handler/service 层关键位置添加 JSON 格式日志，记录请求链路、业务状态变更、错误上下文，提升生产环境可观测性；日志级别通过环境变量 `LOG_LEVEL` 控制（默认 `info`）。

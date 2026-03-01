@@ -192,6 +192,32 @@ func TestParseQuestionsJSONNormalizesTrailingCommas(t *testing.T) {
 	}
 }
 
+func TestParseQuestionsJSONEscapesInnerQuotesInStringValues(t *testing.T) {
+	t.Parallel()
+
+	raw := `{"schemaVersion":"assessment.v1","questions":[{"id":"q1","prompt":"在《哈利·波特》系列里，哪句话包含 "I open at the close" 这段线索？","difficulty":"advanced","difficultyLevel":"顶尖·一阶","skillTag":"剧情细节","options":[{"id":"a","text":"邓布利多留下的线索指向金色飞贼"},{"id":"b","text":"罗恩在比赛后随口说出的口号"},{"id":"c","text":"赫敏在图书馆笔记里引用的句子"},{"id":"d","text":"斯内普在课堂上直接公布的答案"}],"correctOptionId":"a"}]}`
+	items, err := parseQuestionsJSON(raw, 1)
+	if err != nil {
+		t.Fatalf("parseQuestionsJSON failed: %v", err)
+	}
+	if got := items[0].Prompt; !strings.Contains(got, `"I open at the close"`) {
+		t.Fatalf("expected prompt to preserve inner quotes, got %q", got)
+	}
+}
+
+func TestParseQuestionsJSONIncludesNearbySnippetOnSyntaxError(t *testing.T) {
+	t.Parallel()
+
+	raw := `{"schemaVersion":"assessment.v1","questions":[{"id":"q1","prompt":"题干","difficulty":"advanced","difficultyLevel":"高级·一阶","skillTag":"细节","options":[{"id":"a","text":"选项A"},{"id":"b","text":"选项B"} ä {"id":"c","text":"选项C"},{"id":"d","text":"选项D"}],"correctOptionId":"a"}]}`
+	_, err := parseQuestionsJSON(raw, 1)
+	if err == nil {
+		t.Fatalf("expected parse error")
+	}
+	if !strings.Contains(err.Error(), `near "`) {
+		t.Fatalf("expected error context snippet, got %v", err)
+	}
+}
+
 func TestParseQuestionsJSONRejectsDisproportionatelyLongCorrectOption(t *testing.T) {
 	t.Parallel()
 

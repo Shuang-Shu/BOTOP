@@ -43,20 +43,5 @@ export function resolveAssessmentGroupLoadStates({
     }
   }
 
-  const shouldMarkNextGroupLoading =
-    loadedGroups < totalGroups &&
-    generatedCount - progress <= ASSESSMENT_GROUP_SIZE &&
-    !states.some((item) => item.status === "loading");
-
-  if (shouldMarkNextGroupLoading) {
-    const nextLoadingIndex = states.findIndex((item) => item.groupIndex > currentGroup && item.status === "unloaded");
-    if (nextLoadingIndex >= 0) {
-      states[nextLoadingIndex] = {
-        ...states[nextLoadingIndex],
-        status: "loading"
-      };
-    }
-  }
-
   return states;
 }

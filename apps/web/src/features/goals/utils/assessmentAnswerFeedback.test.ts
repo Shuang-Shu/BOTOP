@@ -13,4 +13,8 @@ describe("resolveAssessmentAnswerFeedback", () => {
   test("returns incorrect when correct count decreases unexpectedly", () => {
     expect(resolveAssessmentAnswerFeedback(3, 2)).toBe("incorrect");
   });
+
+  test("returns uncertain when user explicitly marks uncertainty", () => {
+    expect(resolveAssessmentAnswerFeedback(3, 3, "uncertain")).toBe("uncertain");
+  });
 });

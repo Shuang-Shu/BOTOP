@@ -33,11 +33,15 @@ func (s GoalService) Create(ctx context.Context, in CreateGoalInput) (domain.Goa
 	if !isValidInput(in) {
 		return domain.Goal{}, ErrInvalidGoalInput
 	}
+	targetLevel := domain.NormalizeAssessmentTargetLevel(in.TargetLevel)
+	if targetLevel == "" {
+		return domain.Goal{}, ErrInvalidGoalInput
+	}
 
 	goal := domain.Goal{
 		UserID:          strings.TrimSpace(in.UserID),
 		Domain:          strings.TrimSpace(in.Domain),
-		TargetLevel:     strings.TrimSpace(in.TargetLevel),
+		TargetLevel:     targetLevel,
 		AssessmentCount: in.AssessmentCount,
 		CycleDays:       in.CycleDays,
 		DailyMinutes:    in.DailyMinutes,
