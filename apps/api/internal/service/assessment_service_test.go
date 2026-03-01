@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -36,8 +37,9 @@ func (r *fakeSessionRepo) Update(_ context.Context, session domain.AssessmentSes
 }
 
 type fakeQuestionRepo struct {
-	items     map[string][]domain.AssessmentQuestion
-	bankItems map[string][]domain.AssessmentQuestion
+	items               map[string][]domain.AssessmentQuestion
+	bankItems           map[string][]domain.AssessmentQuestion
+	userSeenFingerprints map[string]map[string]struct{}
 }
 
 func (r *fakeQuestionRepo) SaveBatch(_ context.Context, sessionID string, questions []domain.AssessmentQuestion) error {
@@ -82,14 +84,14 @@ func (r *fakeQuestionRepo) SaveToBank(_ context.Context, domainName string, targ
 	return nil
 }
 
-func (r *fakeQuestionRepo) ListByDomainAndTarget(_ context.Context, domainName string, targetLevel string, limit int) ([]domain.AssessmentQuestion, error) {
+func (r *fakeQuestionRepo) ListByDomainAndDifficultyForUser(_ context.Context, userID string, domainName string, difficulty string, limit int) ([]domain.AssessmentQuestion, error) {
 	if r.bankItems == nil {
 		return []domain.AssessmentQuestion{}, nil
 	}
 
 	out := make([]domain.AssessmentQuestion, 0, limit)
-	if targetLevel != "" {
-		key := domainName + "|" + targetLevel
+	if difficulty != "" {
+		key := domainName + "|" + difficulty
 		out = append(out, r.bankItems[key]...)
 	} else {
 		prefix := domainName + "|"
@@ -99,10 +101,28 @@ func (r *fakeQuestionRepo) ListByDomainAndTarget(_ context.Context, domainName s
 			}
 		}
 	}
+	if seen := r.userSeenFingerprints[userID]; len(seen) > 0 {
+		filtered := make([]domain.AssessmentQuestion, 0, len(out))
+		for _, item := range out {
+			if _, exists := seen[domain.AssessmentQuestionFingerprint(item)]; exists {
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+		out = filtered
+	}
 	if len(out) > limit {
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+func fakeDifficultyLevel(targetLevel string, difficulty string) string {
+	normalized := domain.NormalizeAssessmentTargetLevel(targetLevel)
+	if normalized != "" && domain.AssessmentDifficultyBand(normalized) == difficulty {
+		return normalized
+	}
+	return domain.DefaultAssessmentLevelForBand(difficulty)
 }
 
 type fakeBaselineRepo struct {
@@ -198,14 +218,15 @@ type fakeGenerator struct {
 func (f *fakeGenerator) Generate(_ context.Context, in llm.AssessmentGenerationInput) ([]domain.AssessmentQuestion, error) {
 	f.calls++
 	items := make([]domain.AssessmentQuestion, 0, in.QuestionCount)
-	difficulty := normalizeDifficulty(in.TargetLevel)
+	difficulty := normalizeDifficulty(in.DifficultyBand)
 	for i := 0; i < in.QuestionCount; i++ {
 		id := fmt.Sprintf("q-%d", i+1)
 		items = append(items, domain.AssessmentQuestion{
-			ID:         id,
-			Prompt:     fmt.Sprintf("%s-call-%d-q-%d", difficulty, f.calls, i+1),
-			Difficulty: difficulty,
-			SkillTag:   fmt.Sprintf("topic-%d", (i%3)+1),
+			ID:              id,
+			Prompt:          fmt.Sprintf("%s-call-%d-q-%d", difficulty, f.calls, i+1),
+			Difficulty:      difficulty,
+			DifficultyLevel: fakeDifficultyLevel(in.TargetLevel, difficulty),
+			SkillTag:        fmt.Sprintf("topic-%d", (i%3)+1),
 			Options: []domain.AssessmentOption{
 				{ID: "a", Text: "A"},
 				{ID: "b", Text: "B"},
@@ -229,13 +250,14 @@ type fakeBatchGenerator struct {
 func (f *fakeBatchGenerator) Generate(_ context.Context, in llm.AssessmentGenerationInput) ([]domain.AssessmentQuestion, error) {
 	f.calls = append(f.calls, in.QuestionCount)
 	items := make([]domain.AssessmentQuestion, 0, in.QuestionCount)
-	difficulty := normalizeDifficulty(in.TargetLevel)
+	difficulty := normalizeDifficulty(in.DifficultyBand)
 	for i := 0; i < in.QuestionCount; i++ {
 		items = append(items, domain.AssessmentQuestion{
-			ID:         "dup-id",
-			Prompt:     fmt.Sprintf("%s-batch-q-%d", difficulty, i+1),
-			Difficulty: difficulty,
-			SkillTag:   "dedupe",
+			ID:              "dup-id",
+			Prompt:          fmt.Sprintf("%s-batch-q-%d", difficulty, i+1),
+			Difficulty:      difficulty,
+			DifficultyLevel: fakeDifficultyLevel(in.TargetLevel, difficulty),
+			SkillTag:        "dedupe",
 			Options: []domain.AssessmentOption{
 				{ID: "a", Text: "A"},
 				{ID: "b", Text: "B"},
@@ -259,13 +281,14 @@ type fakeCountingGenerator struct {
 func (f *fakeCountingGenerator) Generate(_ context.Context, in llm.AssessmentGenerationInput) ([]domain.AssessmentQuestion, error) {
 	f.calls++
 	items := make([]domain.AssessmentQuestion, 0, in.QuestionCount)
-	difficulty := normalizeDifficulty(in.TargetLevel)
+	difficulty := normalizeDifficulty(in.DifficultyBand)
 	for i := 0; i < in.QuestionCount; i++ {
 		items = append(items, domain.AssessmentQuestion{
-			ID:         fmt.Sprintf("g-%d", i+1),
-			Prompt:     fmt.Sprintf("%s-generated-%d", difficulty, i+1),
-			Difficulty: difficulty,
-			SkillTag:   fmt.Sprintf("%s-generated-%d", difficulty, i+1),
+			ID:              fmt.Sprintf("g-%d", i+1),
+			Prompt:          fmt.Sprintf("%s-generated-%d", difficulty, i+1),
+			Difficulty:      difficulty,
+			DifficultyLevel: fakeDifficultyLevel(in.TargetLevel, difficulty),
+			SkillTag:        fmt.Sprintf("%s-generated-%d", difficulty, i+1),
 			Options: []domain.AssessmentOption{
 				{ID: "a", Text: "A"},
 				{ID: "b", Text: "B"},
@@ -323,13 +346,14 @@ func (f *fakeBlockingGenerator) Generate(_ context.Context, in llm.AssessmentGen
 		<-f.releasePrefetch
 	}
 	items := make([]domain.AssessmentQuestion, 0, in.QuestionCount)
-	difficulty := normalizeDifficulty(in.TargetLevel)
+	difficulty := normalizeDifficulty(in.DifficultyBand)
 	for i := 0; i < in.QuestionCount; i++ {
 		items = append(items, domain.AssessmentQuestion{
-			ID:         fmt.Sprintf("%s-block-%d-%d", difficulty, f.calls, i+1),
-			Prompt:     fmt.Sprintf("%s-block-call-%d-q-%d", difficulty, f.calls, i+1),
-			Difficulty: difficulty,
-			SkillTag:   fmt.Sprintf("%s-topic-%d", difficulty, (i%3)+1),
+			ID:              fmt.Sprintf("%s-block-%d-%d", difficulty, f.calls, i+1),
+			Prompt:          fmt.Sprintf("%s-block-call-%d-q-%d", difficulty, f.calls, i+1),
+			Difficulty:      difficulty,
+			DifficultyLevel: fakeDifficultyLevel(in.TargetLevel, difficulty),
+			SkillTag:        fmt.Sprintf("%s-topic-%d", difficulty, (i%3)+1),
 			Options: []domain.AssessmentOption{
 				{ID: "a", Text: "A"},
 				{ID: "b", Text: "B"},
@@ -356,7 +380,7 @@ func TestAssessmentFlow(t *testing.T) {
 
 	svc := NewAssessmentService(sessionRepo, questionRepo, baselineRepo, fakeSettingsRepo{}, &fakeGenerator{})
 
-	session, q, total, err := svc.Start(context.Background(), StartAssessmentInput{UserID: "u1", Domain: "programming", QuestionCount: 30})
+	session, q, total, err := svc.Start(context.Background(), StartAssessmentInput{UserID: "u1", Domain: "programming", TargetLevel: "进阶·一阶", QuestionCount: 30})
 	if err != nil {
 		t.Fatalf("start failed: %v", err)
 	}
@@ -396,6 +420,71 @@ func TestAssessmentFlow(t *testing.T) {
 	reports, err := svc.GetBaselineReportsByUserID(context.Background(), "u1")
 	if err != nil || len(reports) == 0 {
 		t.Fatalf("expected baseline reports")
+	}
+}
+
+func TestAssessmentSubmitAcceptsUncertainOptionWithoutIncreasingCorrectCount(t *testing.T) {
+	sessionRepo := &fakeSessionRepo{}
+	questionRepo := &fakeQuestionRepo{}
+	baselineRepo := &fakeBaselineRepo{}
+
+	svc := NewAssessmentService(sessionRepo, questionRepo, baselineRepo, fakeSettingsRepo{}, &fakeGenerator{})
+	session, first, _, err := svc.Start(context.Background(), StartAssessmentInput{
+		UserID:         "u1",
+		Domain:         "programming",
+		TargetLevel:    "进阶·一阶",
+		LearningIntent: "backend",
+		QuestionCount:  30,
+	})
+	if err != nil {
+		t.Fatalf("start failed: %v", err)
+	}
+
+	result, err := svc.Submit(context.Background(), SubmitAnswerInput{
+		SessionID:  session.ID,
+		QuestionID: first.ID,
+		OptionID:   assessmentUncertainOptionID,
+	})
+	if err != nil {
+		t.Fatalf("submit uncertain answer failed: %v", err)
+	}
+	if result.CorrectCnt != 0 {
+		t.Fatalf("expected uncertain answer to keep correct count at 0, got %d", result.CorrectCnt)
+	}
+	if result.Progress != 1 {
+		t.Fatalf("expected progress=1 after uncertain answer, got %d", result.Progress)
+	}
+	if questionRepo.items[session.ID][0].SelectedOptionID != assessmentUncertainOptionID {
+		t.Fatalf("expected uncertain answer to be persisted, got %q", questionRepo.items[session.ID][0].SelectedOptionID)
+	}
+}
+
+func TestAssessmentSubmitRejectsUnknownOptionID(t *testing.T) {
+	sessionRepo := &fakeSessionRepo{}
+	questionRepo := &fakeQuestionRepo{}
+	baselineRepo := &fakeBaselineRepo{}
+
+	svc := NewAssessmentService(sessionRepo, questionRepo, baselineRepo, fakeSettingsRepo{}, &fakeGenerator{})
+	session, first, _, err := svc.Start(context.Background(), StartAssessmentInput{
+		UserID:         "u1",
+		Domain:         "programming",
+		TargetLevel:    "进阶·一阶",
+		LearningIntent: "backend",
+		QuestionCount:  30,
+	})
+	if err != nil {
+		t.Fatalf("start failed: %v", err)
+	}
+
+	if _, err := svc.Submit(context.Background(), SubmitAnswerInput{
+		SessionID:  session.ID,
+		QuestionID: first.ID,
+		OptionID:   "not-an-option",
+	}); !errors.Is(err, ErrInvalidAssessmentInput) {
+		t.Fatalf("expected invalid assessment input, got %v", err)
+	}
+	if stored := sessionRepo.items[session.ID]; stored.CurrentIndex != 0 {
+		t.Fatalf("expected invalid submission to keep current index at 0, got %d", stored.CurrentIndex)
 	}
 }
 
@@ -519,15 +608,16 @@ type fakeAdaptiveGenerator struct {
 
 func (f *fakeAdaptiveGenerator) Generate(_ context.Context, in llm.AssessmentGenerationInput) ([]domain.AssessmentQuestion, error) {
 	f.calls++
-	difficulty := normalizeDifficulty(in.TargetLevel)
+	difficulty := normalizeDifficulty(in.DifficultyBand)
 	f.difficulties = append(f.difficulties, difficulty)
 	items := make([]domain.AssessmentQuestion, 0, in.QuestionCount)
 	for i := 0; i < in.QuestionCount; i++ {
 		items = append(items, domain.AssessmentQuestion{
-			ID:         fmt.Sprintf("%s-%d", difficulty, i+1),
-			Prompt:     fmt.Sprintf("%s-call-%d-q-%d", difficulty, f.calls, i+1),
-			Difficulty: difficulty,
-			SkillTag:   difficulty,
+			ID:              fmt.Sprintf("%s-%d", difficulty, i+1),
+			Prompt:          fmt.Sprintf("%s-call-%d-q-%d", difficulty, f.calls, i+1),
+			Difficulty:      difficulty,
+			DifficultyLevel: fakeDifficultyLevel(in.TargetLevel, difficulty),
+			SkillTag:        difficulty,
 			Options: []domain.AssessmentOption{
 				{ID: "a", Text: "A"},
 				{ID: "b", Text: "B"},
@@ -704,6 +794,87 @@ func TestAssessmentAdaptiveFlowDoesNotReuseQuestionsWithinSameSession(t *testing
 	}
 	if len(generator.difficulties) != 1 || generator.difficulties[0] != "foundation" {
 		t.Fatalf("expected one fallback generation at foundation difficulty, got %+v", generator.difficulties)
+	}
+}
+
+func TestAssessmentStartPrefersBankQuestionsUserHasNotAnswered(t *testing.T) {
+	sessionRepo := &fakeSessionRepo{}
+	questionRepo := &fakeQuestionRepo{
+		bankItems:            map[string][]domain.AssessmentQuestion{},
+		userSeenFingerprints: map[string]map[string]struct{}{"u1": {}},
+	}
+	baselineRepo := &fakeBaselineRepo{}
+	generator := &fakeCountingGenerator{}
+
+	bankKey := "programming|foundation"
+	for i := 0; i < 10; i++ {
+		item := domain.AssessmentQuestion{
+			ID:              fmt.Sprintf("bank-%d", i+1),
+			Prompt:          fmt.Sprintf("bank-foundation-%d", i+1),
+			Difficulty:      "foundation",
+			DifficultyLevel: "新人·二阶",
+			SkillTag:        "foundation",
+			Options: []domain.AssessmentOption{
+				{ID: "a", Text: "A"},
+				{ID: "b", Text: "B"},
+				{ID: "c", Text: "C"},
+				{ID: "d", Text: "D"},
+			},
+			CorrectOptionID: "a",
+		}
+		questionRepo.bankItems[bankKey] = append(questionRepo.bankItems[bankKey], item)
+		if i < 5 {
+			questionRepo.userSeenFingerprints["u1"][domain.AssessmentQuestionFingerprint(item)] = struct{}{}
+		}
+	}
+
+	svc := NewAssessmentService(sessionRepo, questionRepo, baselineRepo, fakeSettingsRepo{}, generator)
+	session, first, _, err := svc.Start(context.Background(), StartAssessmentInput{
+		UserID:         "u1",
+		Domain:         "programming",
+		TargetLevel:    "新人·二阶",
+		LearningIntent: "improve",
+		QuestionCount:  30,
+	})
+	if err != nil {
+		t.Fatalf("start failed: %v", err)
+	}
+	if generator.calls != 0 {
+		t.Fatalf("expected bank questions to satisfy first batch, got llm calls=%d", generator.calls)
+	}
+	if _, seen := questionRepo.userSeenFingerprints["u1"][domain.AssessmentQuestionFingerprint(first)]; seen {
+		t.Fatalf("expected first question to be unseen for user, got %s", first.Prompt)
+	}
+	if len(questionRepo.items[session.ID]) != 5 {
+		t.Fatalf("expected first batch size=5, got %d", len(questionRepo.items[session.ID]))
+	}
+}
+
+func TestAssessmentStartMapsSystemTargetLevelToAdaptiveDifficulty(t *testing.T) {
+	sessionRepo := &fakeSessionRepo{}
+	questionRepo := &fakeQuestionRepo{}
+	baselineRepo := &fakeBaselineRepo{}
+	generator := &fakeAdaptiveGenerator{}
+
+	svc := NewAssessmentService(sessionRepo, questionRepo, baselineRepo, fakeSettingsRepo{}, generator)
+	session, first, _, err := svc.Start(context.Background(), StartAssessmentInput{
+		UserID:         "u1",
+		Domain:         "programming",
+		TargetLevel:    "顶尖·二阶",
+		LearningIntent: "system design",
+		QuestionCount:  30,
+	})
+	if err != nil {
+		t.Fatalf("start failed: %v", err)
+	}
+	if session.TargetLevel != "顶尖·二阶" {
+		t.Fatalf("expected canonical target level, got %s", session.TargetLevel)
+	}
+	if session.CurrentDifficulty != "advanced" {
+		t.Fatalf("expected advanced band, got %s", session.CurrentDifficulty)
+	}
+	if first.DifficultyLevel != "顶尖·二阶" {
+		t.Fatalf("expected precise difficulty level aligned to target, got %s", first.DifficultyLevel)
 	}
 }
 

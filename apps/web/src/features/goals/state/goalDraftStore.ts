@@ -10,7 +10,7 @@ type GoalDraftState = {
 const initialDraft: CreateGoalPayload = {
   userId: "demo-user",
   domain: "programming",
-  targetLevel: "entry",
+  targetLevel: "新人·一阶",
   assessmentCount: 30,
   cycleDays: 30,
   dailyMinutes: 45,
