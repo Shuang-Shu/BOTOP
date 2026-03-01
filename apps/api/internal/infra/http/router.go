@@ -1,0 +1,46 @@
+package http
+
+import (
+	"net/http"
+
+	"botop/apps/api/internal/handler"
+)
+
+func NewRouter(goalHandler handler.GoalHandler, assessmentHandler handler.AssessmentHandler, settingsHandler handler.SettingsHandler) http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+
+	mux.HandleFunc("POST /api/v1/goals", goalHandler.Create)
+	mux.HandleFunc("GET /api/v1/goals", goalHandler.ListByUserID)
+	mux.HandleFunc("POST /api/v1/assessments", assessmentHandler.Start)
+	mux.HandleFunc("GET /api/v1/assessments/{id}/progress", assessmentHandler.GetProgress)
+	mux.HandleFunc("POST /api/v1/assessments/{id}/answers", assessmentHandler.SubmitAnswer)
+	mux.HandleFunc("GET /api/v1/baselines/{userId}", assessmentHandler.GetBaselinesByUserID)
+	mux.HandleFunc("GET /api/v1/baseline-reports/{userId}", assessmentHandler.GetBaselineReportsByUserID)
+	mux.HandleFunc("GET /api/v1/settings/llm", settingsHandler.GetLLMSettings)
+	mux.HandleFunc("GET /api/v1/settings/llm/system", settingsHandler.GetSystemPreset)
+	mux.HandleFunc("PUT /api/v1/settings/llm", settingsHandler.PutLLMSettings)
+	mux.HandleFunc("POST /api/v1/settings/llm/test", settingsHandler.TestLLMSettings)
+
+	return withCORS(mux)
+}
+
+func withCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
