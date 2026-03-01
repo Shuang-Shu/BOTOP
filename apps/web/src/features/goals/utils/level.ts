@@ -26,6 +26,13 @@ const assessmentLevelThemeMap = {
   顶尖: "expert"
 } as const;
 
+const assessmentLevelMainColorMap = {
+  新人: "#60a5fa",
+  进阶: "#f9a8d4",
+  高级: "#fb7185",
+  顶尖: "#a855f7"
+} as const;
+
 const legacyLevelMap: Record<string, string> = {
   entry: "新人·一阶",
   foundation: "新人·一阶",
@@ -88,4 +95,8 @@ export function getAssessmentLevelTheme(level: string) {
 
 export function formatAssessmentLevel(level: string) {
   return normalizeAssessmentLevel(level);
+}
+
+export function getLevelMainColor(level: string) {
+  return assessmentLevelMainColorMap[splitAssessmentLevel(level).tier];
 }

@@ -13,6 +13,7 @@ import {
   getAssessmentLevelStageOptions,
   getAssessmentLevelTheme,
   getAssessmentLevelTierOptions,
+  getLevelMainColor,
   splitAssessmentLevel
 } from "@/features/goals/utils/level";
 import { HTTPError } from "@/shared/api/httpClient";
@@ -42,6 +43,7 @@ export function GoalPage() {
   const [activeGenerationTarget, setActiveGenerationTarget] = useState<"create" | number | null>(null);
   const [submitError, setSubmitError] = useState("");
   const goals = goalsQuery.data?.items ?? [];
+  const baselines = baselinesQuery.data?.items ?? [];
   const totalGoals = goals.length;
   const avgMinutes = totalGoals === 0 ? 0 : Math.round(goals.reduce((sum, item) => sum + item.dailyMinutes, 0) / totalGoals);
   const isGenerating = activeGenerationTarget !== null;
@@ -56,6 +58,13 @@ export function GoalPage() {
     `${draft.cycleDays} 天`,
     `${draft.dailyMinutes} 分钟/天`
   ].join(" · ");
+
+  const getGoalGradient = (goal: Goal) => {
+    const baseline = baselines.find((b) => b.domain.trim().toLowerCase() === goal.domain.trim().toLowerCase());
+    const leftColor = baseline ? getLevelMainColor(baseline.level) : "#ffffff";
+    const rightColor = getLevelMainColor(goal.targetLevel);
+    return `linear-gradient(to right, ${leftColor}, ${rightColor})`;
+  };
 
   const startAndNavigate = async (payload: {
     userId: string;
@@ -322,7 +331,7 @@ export function GoalPage() {
           {goals.length === 0 && <p className="muted">暂无目标，先创建你的第一个目标。</p>}
           <ul className="goal-list">
             {goals.map((goal) => (
-              <li key={goal.id} className="goal-item">
+              <li key={goal.id} className="goal-item" style={{ background: getGoalGradient(goal) }}>
                 <div>
                   <strong>{goal.domain}</strong>
                   <p>{formatAssessmentLevel(goal.targetLevel)} · 最低 {goal.assessmentCount} 题</p>
