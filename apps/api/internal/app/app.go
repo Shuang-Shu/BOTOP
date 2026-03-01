@@ -24,6 +24,7 @@ func New() (*App, error) {
 	cfg := config.Load()
 
 	log := logger.NewLogger(cfg.LogLevel)
+	slog.SetDefault(log) // Set as global default logger
 	log.Info("initializing application", slog.String("log_level", cfg.LogLevel))
 
 	database, err := db.OpenSQLite(cfg.DBPath)
