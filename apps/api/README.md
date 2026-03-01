@@ -21,6 +21,7 @@
   - `POST /api/v1/assessments/{id}/answers`
   - `GET /api/v1/baselines/{userId}`
   - `GET /api/v1/baseline-reports/{userId}`
+  - `DELETE /api/v1/baseline-reports/{sessionId}`
   - `GET /api/v1/settings/llm`
   - `GET /api/v1/settings/llm/system?provider=<openai|anthropic>`
   - `PUT /api/v1/settings/llm`
@@ -30,6 +31,7 @@
     - `GET /api/v1/settings/llm/system?provider=openai` 返回服务端 OpenAI 环境预设，供前端显式读取。
     - `PUT /api/v1/settings/llm` 与 `POST /api/v1/settings/llm/test` 在 `apiKey` 为空字符串时会复用已保存密钥。
     - `GET /api/v1/baseline-reports/{userId}` 返回结构化长期基线报告历史列表，按测评会话保留记录，包含 `sessionId`、`domain`、`topics[]`、topic 分数、置信度、证据数、摘要等字段。
+    - `DELETE /api/v1/baseline-reports/{sessionId}` 按单条 `sessionId` 精确删除历史结构化报告，同时清理关联 topic 明细；不影响当前 `baseline` 记录或其他历史会话。
     - `GET /api/v1/assessments/{id}/progress` 与答题提交结果会额外返回 `minQuestionCount`、`confidence`、`canStopEarly`、`groupLoadStates` 等动态测评字段，供前端展示题组缓冲窗口。
     - `POST /api/v1/assessments/{id}/answers` 现在会校验 `optionId` 必须是题目真实选项之一，或前端保留值 `__uncertain__`；后者表示用户标记“不确定”，会推进流程但不会增加正确数。
 - 数据库：SQLite（自动迁移 `goals` 表）。
@@ -72,3 +74,4 @@
 - 2026-03-01：答题提交新增保留值 `__uncertain__` 支持前端“不确定”按钮；服务层同时收紧 `optionId` 校验，拒绝不属于当前题目的任意字符串提交。
 - 2026-03-01：加固测评题 JSON 本地修复：新增对字符串内部未转义双引号的启发式转义，并在解析失败日志中附带附近上下文片段，便于定位 OpenAI-style 模型返回的坏 JSON。
 - 2026-03-02：引入结构化日志（`log/slog`）：在 handler/service 层关键位置添加 JSON 格式日志，记录请求链路、业务状态变更、错误上下文，提升生产环境可观测性；日志级别通过环境变量 `LOG_LEVEL` 控制（默认 `info`）。
+- 2026-03-01：新增 `DELETE /api/v1/baseline-reports/{sessionId}`，支持按单条历史评测会话删除结构化报告，并同步清理关联 topic 明细；同时修复 16 档等级到难度带的映射，避免“新人/高级”目标被错误归到 `intermediate`。

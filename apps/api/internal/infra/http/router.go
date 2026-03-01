@@ -24,6 +24,7 @@ func NewRouter(goalHandler handler.GoalHandler, assessmentHandler handler.Assess
 	mux.HandleFunc("POST /api/v1/assessments/{id}/answers", assessmentHandler.SubmitAnswer)
 	mux.HandleFunc("GET /api/v1/baselines/{userId}", assessmentHandler.GetBaselinesByUserID)
 	mux.HandleFunc("GET /api/v1/baseline-reports/{userId}", assessmentHandler.GetBaselineReportsByUserID)
+	mux.HandleFunc("DELETE /api/v1/baseline-reports/{sessionId}", assessmentHandler.DeleteBaselineReport)
 	mux.HandleFunc("GET /api/v1/settings/llm", settingsHandler.GetLLMSettings)
 	mux.HandleFunc("GET /api/v1/settings/llm/system", settingsHandler.GetSystemPreset)
 	mux.HandleFunc("PUT /api/v1/settings/llm", settingsHandler.PutLLMSettings)
@@ -62,7 +63,7 @@ func withLogging(next http.Handler) http.Handler {
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 
 		if r.Method == http.MethodOptions {

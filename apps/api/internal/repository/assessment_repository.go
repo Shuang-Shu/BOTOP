@@ -33,6 +33,7 @@ type BaselineReportRepository interface {
 	UpsertReport(ctx context.Context, report domain.BaselineReport) error
 	GetReportsByUserID(ctx context.Context, userID string) ([]domain.BaselineReport, error)
 	GetReportByUserIDAndDomain(ctx context.Context, userID string, domainName string) (domain.BaselineReport, error)
+	DeleteReportBySessionID(ctx context.Context, sessionID string) error
 }
 
 type AssessmentGenerationRepository interface {

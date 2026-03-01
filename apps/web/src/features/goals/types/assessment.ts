@@ -114,3 +114,8 @@ export type BaselineListResponse = {
 export type BaselineReportListResponse = {
   items: BaselineReport[];
 };
+
+export type DeleteBaselineReportResponse = {
+  deleted: boolean;
+  sessionId: string;
+};

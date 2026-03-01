@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"botop/apps/api/internal/domain"
 	"botop/apps/api/internal/infrastructure/llm"
+	repoif "botop/apps/api/internal/repository"
 )
 
 type fakeSessionRepo struct {
@@ -37,8 +39,8 @@ func (r *fakeSessionRepo) Update(_ context.Context, session domain.AssessmentSes
 }
 
 type fakeQuestionRepo struct {
-	items               map[string][]domain.AssessmentQuestion
-	bankItems           map[string][]domain.AssessmentQuestion
+	items                map[string][]domain.AssessmentQuestion
+	bankItems            map[string][]domain.AssessmentQuestion
 	userSeenFingerprints map[string]map[string]struct{}
 }
 
@@ -126,8 +128,10 @@ func fakeDifficultyLevel(targetLevel string, difficulty string) string {
 }
 
 type fakeBaselineRepo struct {
-	items   []domain.Baseline
-	reports []domain.BaselineReport
+	items             []domain.Baseline
+	reports           []domain.BaselineReport
+	deleteErr         error
+	deletedSessionIDs []string
 }
 
 func (r *fakeBaselineRepo) Upsert(_ context.Context, baseline domain.Baseline) error {
@@ -167,6 +171,25 @@ func (r *fakeBaselineRepo) GetReportByUserIDAndDomain(_ context.Context, userID 
 		}
 	}
 	return domain.BaselineReport{}, fmt.Errorf("not found")
+}
+
+func (r *fakeBaselineRepo) DeleteReportBySessionID(_ context.Context, sessionID string) error {
+	if r.deleteErr != nil {
+		return r.deleteErr
+	}
+	index := -1
+	for i, item := range r.reports {
+		if item.SessionID == sessionID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return repoif.ErrNotFound
+	}
+	r.deletedSessionIDs = append(r.deletedSessionIDs, sessionID)
+	r.reports = append(r.reports[:index], r.reports[index+1:]...)
+	return nil
 }
 
 type fakeSettingsRepo struct{}
@@ -518,6 +541,34 @@ func TestAssessmentServiceGetBaselineReportsByUserID(t *testing.T) {
 	}
 }
 
+func TestAssessmentServiceDeleteBaselineReportBySessionID(t *testing.T) {
+	baselineRepo := &fakeBaselineRepo{
+		reports: []domain.BaselineReport{
+			{SessionID: "s1", UserID: "u1", Domain: "golang"},
+			{SessionID: "s2", UserID: "u1", Domain: "rust"},
+		},
+	}
+
+	svc := NewAssessmentService(&fakeSessionRepo{}, &fakeQuestionRepo{}, baselineRepo, fakeSettingsRepo{}, &fakeGenerator{})
+	if err := svc.DeleteBaselineReportBySessionID(context.Background(), "s1"); err != nil {
+		t.Fatalf("DeleteBaselineReportBySessionID failed: %v", err)
+	}
+	if len(baselineRepo.deletedSessionIDs) != 1 || baselineRepo.deletedSessionIDs[0] != "s1" {
+		t.Fatalf("expected delete call for s1, got %+v", baselineRepo.deletedSessionIDs)
+	}
+	if len(baselineRepo.reports) != 1 || baselineRepo.reports[0].SessionID != "s2" {
+		t.Fatalf("unexpected remaining reports: %+v", baselineRepo.reports)
+	}
+}
+
+func TestAssessmentServiceDeleteBaselineReportBySessionIDReturnsNotFound(t *testing.T) {
+	svc := NewAssessmentService(&fakeSessionRepo{}, &fakeQuestionRepo{}, &fakeBaselineRepo{}, fakeSettingsRepo{}, &fakeGenerator{})
+	err := svc.DeleteBaselineReportBySessionID(context.Background(), "missing")
+	if !errors.Is(err, ErrBaselineReportNotFound) {
+		t.Fatalf("expected ErrBaselineReportNotFound, got %v", err)
+	}
+}
+
 func TestAssessmentStartGeneratesQuestionsInBatches(t *testing.T) {
 	sessionRepo := &fakeSessionRepo{}
 	questionRepo := &fakeQuestionRepo{}
@@ -632,6 +683,13 @@ func (f *fakeAdaptiveGenerator) Generate(_ context.Context, in llm.AssessmentGen
 
 func (f *fakeAdaptiveGenerator) TestConnection(_ context.Context, _ domain.LLMSettings) error {
 	return nil
+}
+
+func resolveTestDifficulty(in llm.AssessmentGenerationInput) string {
+	if strings.TrimSpace(in.DifficultyBand) != "" {
+		return normalizeDifficulty(in.DifficultyBand)
+	}
+	return normalizeDifficulty(in.TargetLevel)
 }
 
 func TestAssessmentAdaptiveFlowRaisesDifficultyAfterStrongGroup(t *testing.T) {
