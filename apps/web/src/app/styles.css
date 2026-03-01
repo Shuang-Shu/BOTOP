@@ -504,6 +504,32 @@ textarea {
   font-size: 13px;
 }
 
+.goal-delete-btn {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(220, 38, 38, 0.2);
+  border-radius: 6px;
+  background: rgba(254, 242, 242, 0.8);
+  color: #dc2626;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.goal-delete-btn:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #dc2626;
+  transform: scale(1.05);
+}
+
+.goal-delete-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .goal-meta {
   display: grid;
   justify-items: end;
@@ -840,19 +866,9 @@ textarea {
   background:
     radial-gradient(circle at center, rgba(19, 99, 223, 0.08), transparent 55%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.74), rgba(241, 245, 255, 0.66));
-  min-width: 0;
-}
-
-.report-radar-scroll {
-  width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding-bottom: 6px;
-}
-
-.report-radar-stage {
-  min-width: 100%;
-  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .report-radar-legend {

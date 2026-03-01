@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"botop/apps/api/internal/service"
@@ -51,6 +52,26 @@ func (h GoalHandler) ListByUserID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"items": goals})
+}
+
+func (h GoalHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	var id int64
+	if _, err := fmt.Sscanf(idStr, "%d", &id); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid_goal_id")
+		return
+	}
+
+	if err := h.goalService.Delete(r.Context(), id); err != nil {
+		if errors.Is(err, service.ErrInvalidGoalInput) {
+			writeJSONError(w, http.StatusBadRequest, "invalid_goal_id")
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, "internal_error")
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

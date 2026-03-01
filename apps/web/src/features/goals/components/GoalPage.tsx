@@ -3,7 +3,7 @@ import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getAssessmentProgress } from "@/features/goals/api/assessmentApi";
 import { useBaselines, useStartAssessment } from "@/features/goals/hooks/useAssessment";
-import { useCreateGoal, useGoals } from "@/features/goals/hooks/useGoals";
+import { useCreateGoal, useDeleteGoal, useGoals } from "@/features/goals/hooks/useGoals";
 import { useGoalDraftStore } from "@/features/goals/state/goalDraftStore";
 import type { Goal } from "@/features/goals/types/goal";
 import {
@@ -36,6 +36,7 @@ export function GoalPage() {
   const navigate = useNavigate();
   const { draft, update, reset } = useGoalDraftStore();
   const createMutation = useCreateGoal(draft.userId);
+  const deleteGoalMutation = useDeleteGoal(draft.userId);
   const startAssessmentMutation = useStartAssessment();
   const goalsQuery = useGoals(draft.userId);
   const baselinesQuery = useBaselines(draft.userId);
@@ -162,6 +163,17 @@ export function GoalPage() {
       section
     });
     navigate(`/goals/${goal.id}/report?${query.toString()}`);
+  };
+
+  const handleDeleteGoal = async (goal: Goal) => {
+    if (!window.confirm(`确认删除目标"${goal.domain}"？该操作不可恢复。`)) {
+      return;
+    }
+    try {
+      await deleteGoalMutation.mutateAsync(goal.id);
+    } catch (error) {
+      setSubmitError(`删除失败：${error instanceof Error ? error.message : "未知错误"}`);
+    }
   };
 
   return (
@@ -332,6 +344,11 @@ export function GoalPage() {
           <ul className="goal-list">
             {goals.map((goal) => (
               <li key={goal.id} className="goal-item" style={{ background: getGoalGradient(goal) }}>
+                <button className="goal-delete-btn" type="button" onClick={() => handleDeleteGoal(goal)} disabled={deleteGoalMutation.isPending} title="删除目标">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M2 4h12M5.333 4V2.667a1.333 1.333 0 0 1 1.334-1.334h2.666a1.333 1.333 0 0 1 1.334 1.334V4m2 0v9.333a1.333 1.333 0 0 1-1.334 1.334H4.667a1.333 1.333 0 0 1-1.334-1.334V4h9.334Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+                  </svg>
+                </button>
                 <div>
                   <strong>{goal.domain}</strong>
                   <p>{formatAssessmentLevel(goal.targetLevel)} · 最低 {goal.assessmentCount} 题</p>

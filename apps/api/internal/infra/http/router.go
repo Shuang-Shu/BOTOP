@@ -19,6 +19,7 @@ func NewRouter(goalHandler handler.GoalHandler, assessmentHandler handler.Assess
 
 	mux.HandleFunc("POST /api/v1/goals", goalHandler.Create)
 	mux.HandleFunc("GET /api/v1/goals", goalHandler.ListByUserID)
+	mux.HandleFunc("DELETE /api/v1/goals/{id}", goalHandler.Delete)
 	mux.HandleFunc("POST /api/v1/assessments", assessmentHandler.Start)
 	mux.HandleFunc("GET /api/v1/assessments/{id}/progress", assessmentHandler.GetProgress)
 	mux.HandleFunc("POST /api/v1/assessments/{id}/answers", assessmentHandler.SubmitAnswer)

@@ -62,6 +62,13 @@ func (s GoalService) ListByUserID(ctx context.Context, userID string) ([]domain.
 	return s.repo.ListByUserID(ctx, strings.TrimSpace(userID))
 }
 
+func (s GoalService) Delete(ctx context.Context, id int64) error {
+	if id <= 0 {
+		return ErrInvalidGoalInput
+	}
+	return s.repo.Delete(ctx, id)
+}
+
 func isValidInput(in CreateGoalInput) bool {
 	return strings.TrimSpace(in.UserID) != "" &&
 		strings.TrimSpace(in.Domain) != "" &&

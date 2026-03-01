@@ -229,30 +229,25 @@ export function GoalReportPage() {
   );
 }
 
-function ReportRadar({ topics, topicCount }: { topics: Array<{ topicName: string; score: number }>; topicCount: number }) {
+function ReportRadar({ topics }: { topics: Array<{ topicName: string; score: number }>; topicCount: number }) {
   const radarData = topics.map((topic, index) => ({
     subject: String(index + 1).padStart(2, "0"),
     score: Math.round(topic.score * 100)
   }));
-  const chartWidth = Math.max(320, topicCount * 56);
 
   if (radarData.length === 0) {
     return <p className="muted">暂无可绘制的 topic 维度。</p>;
   }
 
   return (
-    <div className="report-radar-scroll">
-      <div className="report-radar-stage" style={{ width: `${chartWidth}px` }}>
-        <ResponsiveContainer width="100%" height={300}>
-          <RadarChart data={radarData} outerRadius="72%">
-            <PolarGrid gridType="polygon" stroke="rgba(15, 23, 42, 0.10)" />
-            <PolarAngleAxis dataKey="subject" tick={{ fill: "#425466", fontSize: 11 }} tickLine={false} />
-            <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fill: "#7c8aa5", fontSize: 10 }} axisLine={false} />
-            <Radar name="掌握度" dataKey="score" stroke="#1363df" fill="rgba(19, 99, 223, 0.28)" strokeWidth={2.5} />
-          </RadarChart>
-        </ResponsiveContainer>
-      </div>
-    </div>
+    <ResponsiveContainer width="100%" height={300}>
+      <RadarChart data={radarData} outerRadius="72%">
+        <PolarGrid gridType="polygon" stroke="rgba(15, 23, 42, 0.10)" />
+        <PolarAngleAxis dataKey="subject" tick={{ fill: "#425466", fontSize: 11 }} tickLine={false} />
+        <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fill: "#7c8aa5", fontSize: 10 }} axisLine={false} />
+        <Radar name="掌握度" dataKey="score" stroke="#1363df" fill="rgba(19, 99, 223, 0.28)" strokeWidth={2.5} />
+      </RadarChart>
+    </ResponsiveContainer>
   );
 }
 

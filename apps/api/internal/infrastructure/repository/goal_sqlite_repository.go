@@ -71,6 +71,10 @@ func (r *GoalSQLiteRepository) ListByUserID(ctx context.Context, userID string) 
 	return goals, nil
 }
 
+func (r *GoalSQLiteRepository) Delete(ctx context.Context, id int64) error {
+	return r.db.WithContext(ctx).Delete(&goalModel{}, id).Error
+}
+
 func toDomain(row goalModel) domain.Goal {
 	return domain.Goal{
 		ID:              row.ID,

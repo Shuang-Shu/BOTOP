@@ -11,3 +11,9 @@ export function createGoal(payload: CreateGoalPayload) {
 export function listGoals(userId: string) {
   return request<GoalListResponse>(`/api/v1/goals?userId=${encodeURIComponent(userId)}`);
 }
+
+export function deleteGoal(goalId: number) {
+  return request<void>(`/api/v1/goals/${goalId}`, {
+    method: "DELETE"
+  });
+}
