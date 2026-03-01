@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"botop/apps/api/internal/domain"
 )
@@ -74,6 +75,18 @@ func TestTestAnthropicUsesPostMessagesEndpoint(t *testing.T) {
 	}
 	if gotBody["max_tokens"] != float64(1) {
 		t.Fatalf("expected max_tokens=1 in body")
+	}
+}
+
+func TestNewGeneratorSetsDefaultRequestTimeout(t *testing.T) {
+	t.Parallel()
+
+	g := NewGenerator()
+	if g.client == nil {
+		t.Fatalf("expected client initialized")
+	}
+	if g.client.Timeout != 240*time.Second {
+		t.Fatalf("expected timeout %s, got %s", 240*time.Second, g.client.Timeout)
 	}
 }
 

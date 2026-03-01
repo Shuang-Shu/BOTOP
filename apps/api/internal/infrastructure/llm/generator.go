@@ -18,6 +18,7 @@ import (
 type AssessmentGenerationInput struct {
 	Domain         string
 	TargetLevel    string
+	DifficultyBand string
 	LearningIntent string
 	QuestionCount  int
 	Settings       domain.LLMSettings
@@ -79,8 +80,10 @@ type Generator struct {
 	client *http.Client
 }
 
+const defaultLLMRequestTimeout = 240 * time.Second
+
 func NewGenerator() *Generator {
-	return &Generator{client: &http.Client{Timeout: 90 * time.Second}}
+	return &Generator{client: &http.Client{Timeout: defaultLLMRequestTimeout}}
 }
 
 func (g *Generator) Generate(ctx context.Context, in AssessmentGenerationInput) ([]domain.AssessmentQuestion, error) {

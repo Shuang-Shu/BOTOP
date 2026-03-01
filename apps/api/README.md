@@ -57,6 +57,7 @@
 - 2026-03-01：修复设置接口敏感信息泄漏；空 `apiKey` 保存/测试时改为保留现有密钥；统一默认 SQLite 路径避免不同启动目录读写不同数据库。
 - 2026-03-01：新增系统预设读取接口，默认支持 OpenAI 环境变量 `OPENAI_STYLE_BASE_URL`、`OPENAI_STYLE_API_KEY`、`OPENAI_STYLE_MODEL` 的显式读取，并兼容旧变量 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。
 - 2026-03-01：OpenAI 测试连接改为调用最小 `POST /chat/completions` 探活，不再依赖兼容性较差的 `GET /models`。
+- 2026-03-02：LLM 默认 HTTP 请求超时从 90 秒提高到 240 秒；当前未额外设置更短的生成链路 context deadline，慢响应模型将以 240 秒作为客户端上限。
 - 2026-03-01：结构化长期基线报告改为按测评会话保留历史记录，不再按 `userId + domain` 覆盖；查询接口 `GET /api/v1/baseline-reports/{userId}` 可返回历史报告列表，`GET /api/v1/baselines/{userId}` 继续返回各领域当前知识水平。
 - 2026-03-01：测评流程改为真正的 5 题一组自适应状态机：启动时仅生成首组，组末按正确率 `>=80% / <=40% / 其余` 升难度、降难度或维持难度，并即时生成下一组题。
 - 2026-03-01：为评测启动链路补充性能诊断日志：后端会记录异步启动受理、题库命中、批次准备、单次 LLM 请求、JSON 修复与首批就绪耗时，便于定位“开始测评”阶段的主要耗时环节。
