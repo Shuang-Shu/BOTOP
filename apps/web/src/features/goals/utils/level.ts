@@ -28,9 +28,9 @@ const assessmentLevelThemeMap = {
 
 const assessmentLevelMainColorMap = {
   新人: "#60a5fa",
-  进阶: "#f9a8d4",
-  高级: "#fb7185",
-  顶尖: "#a855f7"
+  进阶: "#a855f7",
+  高级: "#f9a8d4",
+  顶尖: "#ef4444"
 } as const;
 
 const legacyLevelMap: Record<string, string> = {

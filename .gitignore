@@ -45,8 +45,6 @@ tmp/
 temp/
 .specstory/
 
-spec
-plan
 .codex
 .playwright
 .playwright-cli
