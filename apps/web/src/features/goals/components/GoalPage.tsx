@@ -13,9 +13,9 @@ import {
   getAssessmentLevelStageOptions,
   getAssessmentLevelTheme,
   getAssessmentLevelTierOptions,
-  getLevelMainColor,
   splitAssessmentLevel
 } from "@/features/goals/utils/level";
+import { getGoalHistoryCardGradient } from "@/features/goals/utils/goalHistoryCardGradient";
 import { HTTPError } from "@/shared/api/httpClient";
 
 const assessmentLevelOptions = getAssessmentLevelOptions();
@@ -62,9 +62,7 @@ export function GoalPage() {
 
   const getGoalGradient = (goal: Goal) => {
     const baseline = baselines.find((b) => b.domain.trim().toLowerCase() === goal.domain.trim().toLowerCase());
-    const leftColor = baseline ? getLevelMainColor(baseline.level) : "#ffffff";
-    const rightColor = getLevelMainColor(goal.targetLevel);
-    return `linear-gradient(to right, ${leftColor}, ${rightColor})`;
+    return getGoalHistoryCardGradient(baseline?.level, goal.targetLevel);
   };
 
   const startAndNavigate = async (payload: {
