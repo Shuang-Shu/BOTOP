@@ -6,6 +6,7 @@ import {
   getAssessmentLevelStageOptions,
   getAssessmentLevelTheme,
   getAssessmentLevelTierOptions,
+  getLevelMainColor,
   splitAssessmentLevel
 } from "@/features/goals/utils/level";
 
@@ -40,5 +41,12 @@ describe("formatAssessmentLevel", () => {
     expect(getAssessmentLevelTheme("进阶·一阶")).toBe("intermediate");
     expect(getAssessmentLevelTheme("高级")).toBe("advanced");
     expect(getAssessmentLevelTheme("顶尖·二阶")).toBe("expert");
+  });
+
+  test("resolves stable main colors by tier priority", () => {
+    expect(getLevelMainColor("新人·二阶")).toBe("#60a5fa");
+    expect(getLevelMainColor("进阶·三阶")).toBe("#a855f7");
+    expect(getLevelMainColor("高级·一阶")).toBe("#f9a8d4");
+    expect(getLevelMainColor("顶尖·四阶")).toBe("#ef4444");
   });
 });
