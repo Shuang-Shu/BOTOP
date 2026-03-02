@@ -16,6 +16,7 @@ import {
   splitAssessmentLevel
 } from "@/features/goals/utils/level";
 import { getGoalHistoryCardGradient } from "@/features/goals/utils/goalHistoryCardGradient";
+import { getGoalHistoryLevelSummary } from "@/features/goals/utils/goalHistoryLevelSummary";
 import { HTTPError } from "@/shared/api/httpClient";
 
 const assessmentLevelOptions = getAssessmentLevelOptions();
@@ -60,9 +61,8 @@ export function GoalPage() {
     `${draft.dailyMinutes} 分钟/天`
   ].join(" · ");
 
-  const getGoalGradient = (goal: Goal) => {
-    const baseline = baselines.find((b) => b.domain.trim().toLowerCase() === goal.domain.trim().toLowerCase());
-    return getGoalHistoryCardGradient(baseline?.level, goal.targetLevel);
+  const getGoalBaseline = (goal: Goal) => {
+    return baselines.find((b) => b.domain.trim().toLowerCase() === goal.domain.trim().toLowerCase());
   };
 
   const startAndNavigate = async (payload: {
@@ -340,34 +340,52 @@ export function GoalPage() {
           {goalsQuery.isError && <p className="error-text">加载失败，请确认后端服务已启动。</p>}
           {goals.length === 0 && <p className="muted">暂无目标，先创建你的第一个目标。</p>}
           <ul className="goal-list">
-            {goals.map((goal) => (
-              <li key={goal.id} className="goal-item" style={{ background: getGoalGradient(goal) }}>
-                <button className="goal-delete-btn" type="button" onClick={() => handleDeleteGoal(goal)} disabled={deleteGoalMutation.isPending} title="删除目标">
-                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M2 4h12M5.333 4V2.667a1.333 1.333 0 0 1 1.334-1.334h2.666a1.333 1.333 0 0 1 1.334 1.334V4m2 0v9.333a1.333 1.333 0 0 1-1.334 1.334H4.667a1.333 1.333 0 0 1-1.334-1.334V4h9.334Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                  </svg>
-                </button>
-                <div>
-                  <strong>{goal.domain}</strong>
-                  <p>{formatAssessmentLevel(goal.targetLevel)} · 最低 {goal.assessmentCount} 题</p>
-                </div>
-                <div className="goal-meta">
-                  <span>{goal.cycleDays} 天</span>
-                  <span>{goal.dailyMinutes} 分钟/天</span>
-                  <div className="goal-action-cluster">
-                    <button className="secondary-btn" type="button" disabled={startAssessmentMutation.isPending || isGenerating} onClick={() => onStartFromHistory(goal)}>
-                      {activeGenerationTarget === goal.id ? "生成中..." : "开始测评"}
-                    </button>
-                    <button className="ghost-btn" type="button" onClick={() => openGoalInsight(goal, "baseline")}>
-                      当前水平
-                    </button>
-                    <button className="ghost-btn" type="button" onClick={() => openGoalInsight(goal, "reports")}>
-                      历史报告
-                    </button>
+            {goals.map((goal) => {
+              const baseline = getGoalBaseline(goal);
+              const levelSummary = getGoalHistoryLevelSummary(baseline?.level, goal.targetLevel);
+              const goalGradient = getGoalHistoryCardGradient(baseline?.level, goal.targetLevel);
+
+              return (
+                <li key={goal.id} className="goal-item goal-history-item" style={{ background: goalGradient }}>
+                  <button className="goal-delete-btn" type="button" onClick={() => handleDeleteGoal(goal)} disabled={deleteGoalMutation.isPending} title="删除目标">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M2 4h12M5.333 4V2.667a1.333 1.333 0 0 1 1.334-1.334h2.666a1.333 1.333 0 0 1 1.334 1.334V4m2 0v9.333a1.333 1.333 0 0 1-1.334 1.334H4.667a1.333 1.333 0 0 1-1.334-1.334V4h9.334Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+                    </svg>
+                  </button>
+                  <div className="goal-history-main">
+                    <div className="goal-history-copy">
+                      <strong>{goal.domain}</strong>
+                      <p>最低 {goal.assessmentCount} 题</p>
+                    </div>
+                    <div className="goal-level-band" aria-label={`当前水平 ${levelSummary.currentLabel}，目标水平 ${levelSummary.targetLabel}`}>
+                      <div className="goal-level-chip">
+                        <span>当前水平</span>
+                        <strong>{levelSummary.currentLabel}</strong>
+                      </div>
+                      <div className="goal-level-chip goal-level-chip-target">
+                        <span>目标水平</span>
+                        <strong>{levelSummary.targetLabel}</strong>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </li>
-            ))}
+                  <div className="goal-meta goal-history-meta">
+                    <span>{goal.cycleDays} 天</span>
+                    <span>{goal.dailyMinutes} 分钟/天</span>
+                    <div className="goal-action-cluster">
+                      <button className="secondary-btn" type="button" disabled={startAssessmentMutation.isPending || isGenerating} onClick={() => onStartFromHistory(goal)}>
+                        {activeGenerationTarget === goal.id ? "生成中..." : "开始测评"}
+                      </button>
+                      <button className="ghost-btn" type="button" onClick={() => openGoalInsight(goal, "baseline")}>
+                        当前水平
+                      </button>
+                      <button className="ghost-btn" type="button" onClick={() => openGoalInsight(goal, "reports")}>
+                        历史报告
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </section>
 

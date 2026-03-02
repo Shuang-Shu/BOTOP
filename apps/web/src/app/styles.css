@@ -178,7 +178,7 @@ p {
 
 .workbench {
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
+  grid-template-columns: minmax(0, 0.98fr) minmax(0, 1.02fr);
   gap: 16px;
 }
 
@@ -483,6 +483,11 @@ textarea {
   gap: 10px;
 }
 
+.goal-history-item {
+  align-items: stretch;
+  gap: 12px;
+}
+
 .goal-item::before {
   content: "";
   position: absolute;
@@ -502,6 +507,51 @@ textarea {
   margin-top: 3px;
   color: var(--text-2);
   font-size: 13px;
+}
+
+.goal-history-main {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 10px;
+}
+
+.goal-history-copy {
+  min-width: 0;
+}
+
+.goal-level-band {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.goal-level-chip {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.46);
+}
+
+.goal-level-chip-target {
+  background: rgba(255, 255, 255, 0.84);
+}
+
+.goal-level-chip span {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.goal-level-chip strong {
+  font-size: 14px;
+  line-height: 1.3;
+  color: #0f172a;
 }
 
 .goal-delete-btn {
@@ -536,6 +586,12 @@ textarea {
   gap: 4px;
   color: var(--text-2);
   font-size: 12px;
+}
+
+.goal-history-meta {
+  min-width: 180px;
+  align-content: space-between;
+  gap: 10px;
 }
 
 .goal-action-cluster {
@@ -1260,6 +1316,20 @@ textarea {
   }
 
   .baseline-highlight {
+    grid-template-columns: 1fr;
+  }
+
+  .goal-history-item {
+    flex-direction: column;
+  }
+
+  .goal-history-meta {
+    min-width: 0;
+    width: 100%;
+    justify-items: start;
+  }
+
+  .goal-level-band {
     grid-template-columns: 1fr;
   }
 }
